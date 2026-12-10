@@ -782,10 +782,19 @@ bool SemanticsVisitor::createInvokeExprForExplicitCtor(
 
             DiagnosticSink tempSink(getSourceManager(), nullptr, getSink());
 
+            // The `#pragma warning` state decides the severity of the
+            // warnings forwarded below. It is consumed as diagnostics are
+            // reported, so only a check whose diagnostics are reported may
+            // consult it.
+            if (outExpr)
+                tempSink.setSourceWarningStateTracker(getSink()->getSourceWarningStateTracker());
+
             SemanticsVisitor subVisitor(withSink(&tempSink));
             ctorInvokeExpr = subVisitor.CheckTerm(ctorInvokeExpr);
 
-            if (tempSink.getErrorCount())
+            // Overload resolution yields an error expression when no
+            // constructor matches the arguments.
+            if (IsErrorExpr(ctorInvokeExpr) && tempSink.getErrorCount())
             {
                 HashSet<Type*> isVisit;
                 if (!isCStyleType(toType, isVisit))
@@ -805,16 +814,29 @@ bool SemanticsVisitor::createInvokeExprForExplicitCtor(
                 return false;
             }
 
-            // The explicit constructor matched and type-checked, so this is a
-            // valid coercion. Report success even when no output expression was
-            // requested (e.g. the `canCoerce` viability probe passes
+            // An explicit constructor matched, so this is a valid coercion. Report success even
+            // when no output expression was requested (e.g. the `canCoerce` viability probe passes
             // `outExpr == nullptr`); otherwise overload resolution would treat
             // the conversion as impossible and reject an otherwise-viable
             // candidate. This mirrors `createInvokeExprForSynthesizedCtor` and
             // `createCtorInvokeExprForAbstractType`, which return `true`
             // independent of `outExpr`.
+            //
+            // The matched constructor can still have emitted diagnostics about
+            // itself, such as a `[deprecated]` warning or a `[RemovedSince]`
+            // error. They are reported when the result expression is built,
+            // never by a viability probe; falling back to the legacy logic
+            // would discard them.
             if (outExpr)
+            {
+                if (tempSink.outputBuffer.getLength())
+                {
+                    getSink()->diagnoseRaw(
+                        tempSink.getErrorCount() ? Severity::Error : Severity::Warning,
+                        tempSink.outputBuffer.getUnownedSlice());
+                }
                 *outExpr = ctorInvokeExpr;
+            }
             return true;
         }
     }
