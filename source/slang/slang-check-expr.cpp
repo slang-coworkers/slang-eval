@@ -7917,6 +7917,7 @@ Expr* SemanticsExprVisitor::visitModifiedTypeExpr(ModifiedTypeExpr* expr)
     // resulting `Type`.
     //
     List<Val*> modifierVals;
+    Modifier* lastRejectedModifier = nullptr;
     for (auto modifier : expr->modifiers)
     {
         if (auto matrixLayoutModifier = as<MatrixLayoutModifier>(modifier))
@@ -7943,7 +7944,6 @@ Expr* SemanticsExprVisitor::visitModifiedTypeExpr(ModifiedTypeExpr* expr)
                             m_astBuilder->getIntType(),
                             kMatrixLayoutMode_RowMajor));
                 }
-                expr->type = m_astBuilder->getTypeType(baseType);
             }
             else
             {
@@ -7953,16 +7953,32 @@ Expr* SemanticsExprVisitor::visitModifiedTypeExpr(ModifiedTypeExpr* expr)
             }
             continue;
         }
+
+        // One keyword can parse into several modifiers at the same location (`volatile`
+        // yields both an HLSL and a GLSL modifier), and we report a rejected keyword once.
+        if (lastRejectedModifier && lastRejectedModifier->keywordName == modifier->keywordName &&
+            lastRejectedModifier->loc == modifier->loc)
+            continue;
+
         auto modifierVal = checkTypeModifier(modifier, baseType);
         if (!modifierVal)
+        {
+            lastRejectedModifier = modifier;
             continue;
+        }
         modifierVals.add(modifierVal);
     }
 
+    // Rejected modifiers have already been diagnosed, and the expression still denotes a
+    // type, so that its uses do not report a cascading "expected a type" error.
     if (modifierVals.getCount())
     {
         auto modifiedType = m_astBuilder->getModifiedType(baseType, modifierVals);
         expr->type = m_astBuilder->getTypeType(modifiedType);
+    }
+    else
+    {
+        expr->type = m_astBuilder->getTypeType(baseType);
     }
     return expr;
 }
@@ -7992,10 +8008,9 @@ Val* SemanticsExprVisitor::checkTypeModifier(Modifier* modifier, Type* type)
     }
     else
     {
-        // TODO: more complete error message here
-        getSink()->diagnose(Diagnostics::Unexpected{
-            .message = "unknown type modifier in semantic checking",
-            .location = modifier->loc});
+        // The parser applies every modifier in a type specifier to the type when there is no
+        // declaration to receive them, so declaration modifiers such as `static` arrive here.
+        getSink()->diagnose(Diagnostics::ModifierNotAllowed{.modifier = modifier});
         return nullptr;
     }
 }
