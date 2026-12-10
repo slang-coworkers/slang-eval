@@ -1087,6 +1087,19 @@ static uint32_t _parseHexNumber(
     return value;
 }
 
+// Returns the largest number of hex digits that a `\x`, `\u` or `\U` escape reads. An
+// unbraced `\u` reads exactly 4 digits and `\U` exactly 8, so in "\u00B0C" the `C` is a
+// separate character. `\x` and the braced forms `\x{...}` and `\u{...}` read every hex
+// digit that follows.
+static size_t _getMaxHexEscapeDigits(char escapeChar, bool isBraced)
+{
+    if (escapeChar == 'u' && !isBraced)
+        return 4U;
+    if (escapeChar == 'U')
+        return 8U;
+    return SIZE_MAX;
+}
+
 // Decodes string escape sequence, returns -1 on failure
 //
 // Preconditions:
@@ -1188,7 +1201,7 @@ static IntegerLiteralValue _decodeStringEscape(
                     // \x{...}
 
                     ++cursor;
-                    value = _parseHexNumber(cursor, e, 255U, overflow);
+                    value = _parseHexNumber(cursor, e, _getMaxHexEscapeDigits('x', true), overflow);
 
                     if ((cursor != e) && (*cursor == '}'))
                         ++cursor;
@@ -1196,7 +1209,8 @@ static IntegerLiteralValue _decodeStringEscape(
                 else
                 {
                     // \x...
-                    value = _parseHexNumber(cursor, e, 255U, overflow);
+                    value =
+                        _parseHexNumber(cursor, e, _getMaxHexEscapeDigits('x', false), overflow);
                 }
 
                 if (overflow)
@@ -1214,7 +1228,7 @@ static IntegerLiteralValue _decodeStringEscape(
                     // \u{...}
 
                     ++cursor;
-                    value = _parseHexNumber(cursor, e, 255U, overflow);
+                    value = _parseHexNumber(cursor, e, _getMaxHexEscapeDigits('u', true), overflow);
 
                     if ((cursor != e) && (*cursor == '}'))
                         ++cursor;
@@ -1225,7 +1239,8 @@ static IntegerLiteralValue _decodeStringEscape(
                 else
                 {
                     // \u...
-                    value = _parseHexNumber(cursor, e, 4U, overflow);
+                    value =
+                        _parseHexNumber(cursor, e, _getMaxHexEscapeDigits('u', false), overflow);
 
                     // note: value cannot overflow here (4 hex digits max), so we'll
                     // guard this with assert instead of check to avoid unreachable
@@ -1240,7 +1255,7 @@ static IntegerLiteralValue _decodeStringEscape(
         case 'U':
             {
                 bool overflow{};
-                value = _parseHexNumber(cursor, e, 8U, overflow);
+                value = _parseHexNumber(cursor, e, _getMaxHexEscapeDigits('U', false), overflow);
 
                 // note: value cannot overflow here (8 hex digits max), so we'll
                 // guard this with assert instead of check to avoid unreachable
@@ -1423,7 +1438,7 @@ static void _lexStringLiteralBody(Lexer* lexer, char quote, bool singleChar)
             case '7':
                 // octal escape: up to 3 characters
                 _advance(lexer);
-                for (int ii = 0; ii < 3; ++ii)
+                for (int ii = 0; ii < 2; ++ii)
                 {
                     int d = _peek(lexer);
                     if (('0' <= d) && (d <= '7'))
@@ -1463,9 +1478,10 @@ static void _lexStringLiteralBody(Lexer* lexer, char quote, bool singleChar)
                         sb.append('{');
                     }
 
+                    const size_t maxDigits = _getMaxHexEscapeDigits(escapeChar, curlyBraces);
                     size_t numDigits{};
 
-                    for (;;)
+                    while (numDigits < maxDigits)
                     {
                         int d = _peek(lexer);
                         if (('0' <= d) && (d <= '9') || ('a' <= d) && (d <= 'f') ||

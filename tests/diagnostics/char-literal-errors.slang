@@ -21,6 +21,14 @@ void main()
     uint c = '\q';
     //CHECK: illegal character literal
 
+    // An unbraced '\u' escape reads exactly 4 hex digits and an octal escape at
+    // most 3 digits, so the digit that follows is a second character.
+    uint j = '\u12345';
+    //CHECK: illegal character literal
+
+    uint k = '\1234';
+    //CHECK: illegal character literal
+
     // A '\u' escape requires exactly 4 hex digits.
     uint d = '\u12';
     //CHECK: \u must be followed by 4 hex digits

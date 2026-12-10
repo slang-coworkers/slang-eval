@@ -33,4 +33,9 @@ void main()
     // unicode code points
     printf("'%s'\n", "\u{1F60A}\u00E4\u20AC\U0010FFFD");
     //CHECK: '😊ä€􏿽'
+
+    // An unbraced unicode escape reads exactly 4 ('\u') or 8 ('\U') hex digits, so a
+    // hex digit right after it is a separate character.
+    printf("'%s'\n", "\u00B0C \U000000E4BC");
+    //CHECK: '°C äBC'
 }
