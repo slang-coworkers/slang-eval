@@ -1943,7 +1943,8 @@ public:
     ///
     /// Requires a resolved `declRef` and a diagnostic sink. Uses the current module's language
     /// version to decide whether a versioned deprecation or removal applies; reports nothing when
-    /// no module is available.
+    /// no module is available. The usage attributes of the `extension` that directly contains the
+    /// declaration also apply to it.
     /// Inspects `originalExpr`, when non-null, to suppress repeats and uses at the declaration's
     /// name location.
     void diagnoseDeprecatedAndRemovedDeclRefUsage(

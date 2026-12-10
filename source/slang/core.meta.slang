@@ -5001,6 +5001,11 @@ attribute_syntax [noinline] : NoInlineAttribute;
 /// Mark a declaration as deprecated.
 /// @param message The diagnostic message to show when the declaration is used.
 ///
+/// On an `extension`, the attribute applies to each use of a direct member of
+/// the extension. The same holds for `[DeprecatedSince]` and `[RemovedSince]`.
+/// When attributes of the same kind on a member and on its extension both
+/// apply, the one on the member supplies the diagnostic message.
+///
 /// @see `[DeprecatedSince]`, `[RemovedSince]`.
 __attributeTarget(DeclBase)
 attribute_syntax [deprecated(message: String)] : DeprecatedAttribute;
@@ -5015,7 +5020,7 @@ attribute_syntax [deprecated(message: String)] : DeprecatedAttribute;
 /// language version `languageVersion` or higher. Modules compiled with
 /// an earlier language version can use the declaration without a diagnostic.
 /// When the warning is triggered, a possible `[deprecated]` attribute
-/// decoration for the same declaration is ignored.
+/// that applies to the same use is ignored.
 ///
 /// As with `[RemovedSince]`, `languageVersion` need not match a version
 /// that is supported by `slangc`, and value `-1` marks the declaration as
@@ -5036,8 +5041,8 @@ attribute_syntax [DeprecatedSince(languageVersion: int, message: String)] : Depr
 /// `[RemovedSince]` is referenced by a module that is compiled with
 /// language version `languageVersion` or higher.
 /// When an error is triggered due to removal, possible
-/// `[DeprecatedSince]` and `[deprecated]` attribute decorations for the
-/// same declaration are ignored.
+/// `[DeprecatedSince]` and `[deprecated]` attributes that apply to the
+/// same use are ignored.
 ///
 /// It is not required that `languageVersion` match a version
 /// that is supported by `slangc`. This allows removal
