@@ -5194,7 +5194,7 @@ err(
     "missing-return-error",
     41009,
     "non-void function must return",
-    span { loc = "location", message = "non-void function must return in all cases for target '~targetName'" }
+    span { loc = "location", message = "non-void function must return in all cases ~reason" }
 )
 
 warning(

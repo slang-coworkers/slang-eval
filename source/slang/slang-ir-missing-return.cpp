@@ -25,61 +25,52 @@ static bool doesTargetAllowMissingReturns(CodeGenTarget target)
     return true;
 }
 
-static void diagnoseMissingReturnForTarget(
-    IRMissingReturn* missingReturn,
-    DiagnosticSink* sink,
-    CodeGenTarget target,
-    bool diagnoseWarning)
-{
-    if (doesTargetAllowMissingReturns(target))
-    {
-        if (diagnoseWarning)
-        {
-            sink->diagnose(Diagnostics::MissingReturn{.location = missingReturn->sourceLoc});
-        }
-    }
-    else
-    {
-        sink->diagnose(Diagnostics::MissingReturnError{
-            .targetName = TypeTextUtil::getCompileTargetName(SlangCompileTarget(target)),
-            .location = missingReturn->sourceLoc,
-        });
-    }
-}
-
-void checkForMissingReturnsRec(
-    IRInst* inst,
-    DiagnosticSink* sink,
-    CodeGenTarget target,
-    bool diagnoseWarning)
+// Calls `diagnose` on every `IRMissingReturn` terminator in `inst` and its descendants.
+template<typename F>
+static void forEachMissingReturn(IRInst* inst, const F& diagnose)
 {
     if (auto code = as<IRGlobalValueWithCode>(inst))
     {
         for (auto block : code->getBlocks())
         {
-            auto terminator = block->getTerminator();
-
-            if (auto missingReturn = as<IRMissingReturn>(terminator))
+            if (auto missingReturn = as<IRMissingReturn>(block->getTerminator()))
             {
-                diagnoseMissingReturnForTarget(missingReturn, sink, target, diagnoseWarning);
+                diagnose(missingReturn);
             }
         }
     }
 
     for (auto childInst : inst->getDecorationsAndChildren())
     {
-        checkForMissingReturnsRec(childInst, sink, target, diagnoseWarning);
+        forEachMissingReturn(childInst, diagnose);
     }
 }
 
-void checkForMissingReturns(
-    IRModule* module,
-    DiagnosticSink* sink,
-    CodeGenTarget target,
-    bool diagnoseWarning)
+void checkForMissingReturnsInModule(IRModule* module, DiagnosticSink* sink)
 {
-    // Look for any `missingReturn` instructions
-    checkForMissingReturnsRec(module->getModuleInst(), sink, target, diagnoseWarning);
+    forEachMissingReturn(
+        module->getModuleInst(),
+        [&](IRMissingReturn* missingReturn)
+        { sink->diagnose(Diagnostics::MissingReturn{.location = missingReturn->sourceLoc}); });
+}
+
+void checkForMissingReturns(IRModule* module, DiagnosticSink* sink, CodeGenTarget target)
+{
+    if (doesTargetAllowMissingReturns(target))
+        return;
+
+    String reason = "for target '";
+    reason.append(TypeTextUtil::getCompileTargetName(SlangCompileTarget(target)));
+    reason.append("'");
+    forEachMissingReturn(
+        module->getModuleInst(),
+        [&](IRMissingReturn* missingReturn)
+        {
+            sink->diagnose(Diagnostics::MissingReturnError{
+                .reason = reason,
+                .location = missingReturn->sourceLoc,
+            });
+        });
 }
 
 } // namespace Slang
