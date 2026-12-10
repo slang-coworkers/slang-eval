@@ -1260,7 +1260,7 @@ Modifier* SemanticsVisitor::validateAttribute(
 
         deprecatedAttr->message = message;
     }
-    else if (auto removedSinceAttr = as<RemovedSinceAttribute>(attr))
+    else if (auto usageAttr = as<LanguageVersionUsageAttribute>(attr))
     {
         SLANG_ASSERT(attr->args.getCount() == 2);
 
@@ -1274,10 +1274,11 @@ Modifier* SemanticsVisitor::validateAttribute(
         const int32_t kMaxVersion = 9999;
         if ((sinceVersion->getValue() < kMinVersion) || (sinceVersion->getValue() > kMaxVersion))
         {
-            getSink()->diagnose(Diagnostics::RemovedSinceBadVersion{
+            getSink()->diagnose(Diagnostics::SinceVersionOutOfRange{
+                .attrName = attr->getKeywordName(),
                 .minVersion = kMinVersion,
                 .maxVersion = kMaxVersion,
-                .location = removedSinceAttr->loc});
+                .location = usageAttr->loc});
             return nullptr;
         }
 
@@ -1287,8 +1288,8 @@ Modifier* SemanticsVisitor::validateAttribute(
             return nullptr;
         }
 
-        removedSinceAttr->sinceVersion = int32_t(sinceVersion->getValue());
-        removedSinceAttr->message = message;
+        usageAttr->sinceVersion = int32_t(sinceVersion->getValue());
+        usageAttr->message = message;
     }
     else if (auto knownBuiltinAttr = as<KnownBuiltinAttribute>(attr))
     {

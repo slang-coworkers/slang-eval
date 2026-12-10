@@ -3257,9 +3257,9 @@ err(
 )
 
 err(
-    "removed-since-bad-version",
+    "since-version-out-of-range",
     31209,
-    "'RemovedSince' argument 'version' is outside allowed range",
+    "'~attrName:Name' argument 'version' is outside allowed range",
     span { loc = "location", message = "valid range: [~minVersion:Int, ~maxVersion:Int]" }
 )
 
