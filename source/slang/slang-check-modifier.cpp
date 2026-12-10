@@ -1719,6 +1719,36 @@ AttributeBase* SemanticsVisitor::checkGLSLLayoutAttribute(
     return attr;
 }
 
+/// Report a `volatile` modifier on a declaration in Slang source, and return whether
+/// checking keeps the modifier.
+///
+/// Slang does not implement `volatile` as a language feature: most targets ignore it, and
+/// only the GLSL, SPIR-V and LLVM backends honor it, as a memory qualifier on some global
+/// declarations. The parser expands one `volatile` keyword into an `HLSLVolatileModifier`
+/// followed by a `GLSLVolatileModifier`, so we report the keyword once, on the
+/// `HLSLVolatileModifier`: a warning that it is unsupported before Slang 2026, and an error
+/// from Slang 2026 on. The `HLSLVolatileModifier` has no other effect, so it is always
+/// dropped; dropping it also removes it from modifiers shared by several declarators, which
+/// keeps `volatile int a, b;` to one report. Before Slang 2026 the `GLSLVolatileModifier`
+/// keeps its memory-qualifier meaning, and from Slang 2026 it is dropped as well.
+static bool checkVolatileModifierInSlangSource(
+    DiagnosticSink* sink,
+    Modifier* modifier,
+    ModuleDecl* moduleDecl)
+{
+    bool isRemoved = moduleDecl && moduleDecl->languageVersion >= SLANG_LANGUAGE_VERSION_2026;
+    if (as<HLSLVolatileModifier>(modifier))
+    {
+        if (isRemoved)
+            sink->diagnose(Diagnostics::RemovedVolatileModifier{.modifier = modifier});
+        else
+            sink->diagnose(Diagnostics::UnsupportedVolatileModifier{.modifier = modifier});
+        return false;
+    }
+    SLANG_ASSERT(as<GLSLVolatileModifier>(modifier));
+    return !isRemoved;
+}
+
 Modifier* SemanticsVisitor::checkModifier(
     Modifier* m,
     ModifiableSyntaxNode* syntaxNode,
@@ -1744,6 +1774,19 @@ Modifier* SemanticsVisitor::checkModifier(
 
         if (!isGLSLInput && moduleDecl && moduleDecl->findModifier<GLSLModuleModifier>())
             isGLSLInput = true;
+
+        // GLSL defines `volatile` as a memory qualifier, and HLSL accepts and ignores it, so
+        // only Slang source restricts it.
+        auto translationUnit = getShared()->getTranslationUnitRequest();
+        bool isHLSLInput =
+            translationUnit && translationUnit->sourceLanguage == SourceLanguage::HLSL;
+        if (!isGLSLInput && !isHLSLInput &&
+            (as<HLSLVolatileModifier>(m) || as<GLSLVolatileModifier>(m)) &&
+            !checkVolatileModifierInSlangSource(getSink(), m, moduleDecl))
+        {
+            return nullptr;
+        }
+
         if (!isModifierAllowedOnDecl(isGLSLInput, m->astNodeType, decl))
         {
             if (!ignoreUnallowedModifier)

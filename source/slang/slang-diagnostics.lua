@@ -2637,6 +2637,20 @@ err(
     span { loc = "decl:Decl", message = "static const variable '~decl' must have an initializer" }
 )
 
+warning(
+    "unsupported-volatile-modifier",
+    31226,
+    "'volatile' is unsupported in Slang",
+    span { loc = "modifier:Modifier", message = "'volatile' is unsupported in Slang; its semantics are not guaranteed, and Slang 2026 removes it. Use atomic operations or memory barriers instead." }
+)
+
+err(
+    "removed-volatile-modifier",
+    31227,
+    "'volatile' is unsupported in Slang",
+    span { loc = "modifier:Modifier", message = "'volatile' is unsupported in Slang and is removed in Slang 2026. Use atomic operations or memory barriers instead." }
+)
+
 -- Enums (320xx)
 
 err(

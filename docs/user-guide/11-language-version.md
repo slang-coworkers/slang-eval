@@ -11,6 +11,7 @@ Users are advised to provide a `#language` directive as the first non-white-spac
 ```
 
 The following version strings are allowed:
+
 - `latest`: use the latest language version supported by the current compiler.
 - `legacy`: use the legacy Slang language.
 - `2018`: equivalent to `legacy`.
@@ -25,6 +26,7 @@ When language version is set to `legacy`, the compiler behavior will be consiste
 
 - All declarations have `public` visibility.
 - `module` declaration is not required at the start of each module.
+- A `volatile` modifier on a declaration in Slang source produces a warning that it is unsupported: Slang does not guarantee its semantics, and most targets ignore it. Use atomic operations or memory barriers instead.
 
 ## Slang 2025
 
@@ -32,6 +34,7 @@ Slang language version 2025 brings these changes on top of the legacy language:
 
 - All declarations have `internal` visibility.
 - `module` declaration is required at the start of each module.
+- A `volatile` modifier on a declaration in Slang source produces the same warning as in the legacy language.
 
 ## Slang 2026
 
@@ -39,3 +42,4 @@ Slang language 2026 brings these changes on top of Slang 2025:
 
 - Comma expression is removed when it is used inside a parenthesis. The expression `(a, b)` no longer evaluates to have `b`'s type as in C/C++. Instead, `(a,b)` means `makeTuple(a,b)` and returns a tuple consists of `a` and `b`. See [SP#027](https://github.com/shader-slang/spec/blob/main/proposals/027-tuple-syntax.md) for details.
 - User must explicitly opt-in to enable dynamic dispatch with `dyn` keyword. More rigorous validation are enabled to make sure dynamic dispatch is not triggerred accidentally. See [SP#024](https://github.com/shader-slang/spec/blob/main/proposals/024-any-dyn-types.md) for details.
+- The `volatile` modifier is removed from Slang source, and using it is an error. GLSL input, including Slang source compiled with `-allow-glsl`, keeps `volatile` as a GLSL memory qualifier, and HLSL input keeps accepting it.
