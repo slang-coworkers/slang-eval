@@ -1,0 +1,2 @@
+tests/byte-code/autodiff-user-ifloat-neg.slang
+tests/byte-code/cast-signed-int.slang

@@ -1,0 +1,15 @@
+{
+ "issue": 11829,
+ "fix_pr": 11846,
+ "base_commit": "160c4a931b65200a47105a6ae1129cba1ad92b2d",
+ "gpu_tests": [],
+ "reference_tests": [
+  "tests/bugs/gh-11829-include-path.slang",
+  "tests/bugs/gh-11829/rtx/utility/common.slang",
+  "tests/diagnostics/char-literal-errors.slang",
+  "tests/diagnostics/import-backslash-path.slang",
+  "tests/diagnostics/lexer/unterminated-string-literal.slang.expected",
+  "tests/diagnostics/string-literal-errors.slang",
+  "tests/preprocessor/include-backslash-path.slang"
+ ]
+}

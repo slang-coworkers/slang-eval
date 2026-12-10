@@ -1,0 +1,1 @@
+tests/bugs/11315-cast-to-void.slang

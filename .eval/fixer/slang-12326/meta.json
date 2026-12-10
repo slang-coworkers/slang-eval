@@ -1,0 +1,10 @@
+{
+ "issue": 12326,
+ "fix_pr": 12328,
+ "base_commit": "ff45b15ed3f002f541b93ec2bc3f70a681385bb1",
+ "gpu_tests": [],
+ "reference_tests": [
+  "tests/bugs/12326-throw-missing-semicolon-negative.slang",
+  "tests/bugs/12326-throw-requires-semicolon.slang"
+ ]
+}

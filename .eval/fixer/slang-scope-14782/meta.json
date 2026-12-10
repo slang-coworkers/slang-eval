@@ -1,0 +1,7 @@
+{
+ "issue": 14782,
+ "fix_pr": 14784,
+ "base_commit": "7b10f4ee262de0ea384eb0547c1439be2e407128",
+ "gpu_tests": [],
+ "reference_tests": []
+}

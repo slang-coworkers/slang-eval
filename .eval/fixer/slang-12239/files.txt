@@ -1,0 +1,1 @@
+tests/diagnostics/bad-case-placement.slang

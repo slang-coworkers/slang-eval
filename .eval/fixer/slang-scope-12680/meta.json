@@ -1,0 +1,9 @@
+{
+ "issue": 12680,
+ "fix_pr": 12681,
+ "base_commit": "02201661a0d64eb829ae340f40f57fb7301cbdbb",
+ "gpu_tests": [],
+ "reference_tests": [
+  "tests/spirv/descriptor-heap-subpass-input.slang"
+ ]
+}

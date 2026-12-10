@@ -1,0 +1,5 @@
+tests/diagnostics/deprecation.slang
+tests/language-feature/api-deprecation.slang
+tests/language-feature/api-removed-since-1.slang
+tests/language-feature/api-removed-since-2-helper.slang
+tests/language-feature/api-removed-since-2.slang

@@ -1,0 +1,12 @@
+{
+ "issue": 9191,
+ "fix_pr": 10845,
+ "base_commit": "ac1b066c55322df195e5d494b141fe22dc82acda",
+ "gpu_tests": [],
+ "reference_tests": [
+  "tests/bugs/9191-interface-initialization-2.slang",
+  "tests/bugs/9191-interface-initialization.slang",
+  "tests/diagnostics/cross-module-interface-var-default-initialization-helper.slang",
+  "tests/diagnostics/cross-module-interface-var-default-initialization.slang"
+ ]
+}

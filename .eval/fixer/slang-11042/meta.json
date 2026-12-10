@@ -1,0 +1,15 @@
+{
+ "issue": 11042,
+ "fix_pr": 11048,
+ "base_commit": "493fa8493dc0fe727a6e09c0134052875ce5950f",
+ "gpu_tests": [],
+ "reference_tests": [
+  "tests/bugs/11042-enum-scope-conflict.slang",
+  "tests/bugs/11042-generic-enum-scope-conflict.slang",
+  "tests/bugs/11042-nested-generic-enum-scope-conflict.slang",
+  "tests/diagnostics/anonymous-scoped-enum.slang",
+  "tests/language-feature/enums/scoped-enum.slang",
+  "tests/language-feature/enums/unscoped-enum-negative.slang",
+  "tests/language-feature/enums/unscoped-enum.slang"
+ ]
+}

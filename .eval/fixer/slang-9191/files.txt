@@ -1,0 +1,4 @@
+tests/bugs/9191-interface-initialization-2.slang
+tests/bugs/9191-interface-initialization.slang
+tests/diagnostics/cross-module-interface-var-default-initialization-helper.slang
+tests/diagnostics/cross-module-interface-var-default-initialization.slang

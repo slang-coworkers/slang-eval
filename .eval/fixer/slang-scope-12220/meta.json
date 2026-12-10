@@ -1,0 +1,9 @@
+{
+ "issue": 12220,
+ "fix_pr": 12243,
+ "base_commit": "eaab736fd1413fad833f9c4b290bc0bdfc15adc7",
+ "gpu_tests": [],
+ "reference_tests": [
+  "tests/spirv/cmd-arg-debug-info.slang"
+ ]
+}

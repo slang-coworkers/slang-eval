@@ -1,0 +1,10 @@
+{
+ "issue": 12871,
+ "fix_pr": 12879,
+ "base_commit": "42c22679e6ee8a75514d5d50e656b642c100df06",
+ "gpu_tests": [],
+ "reference_tests": [
+  "tests/byte-code/autodiff-user-ifloat-neg.slang",
+  "tests/byte-code/cast-signed-int.slang"
+ ]
+}

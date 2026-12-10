@@ -1,0 +1,2 @@
+tests/spirv/debug-resource-aliases.slang
+tests/spirv/debug-value-unsupported-operand.slang

@@ -1,0 +1,2 @@
+tests/bugs/11043-enum-constant-wraparound.slang
+tests/bugs/11043-enum-flag-wraparound.slang

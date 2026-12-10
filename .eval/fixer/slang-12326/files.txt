@@ -1,0 +1,2 @@
+tests/bugs/12326-throw-missing-semicolon-negative.slang
+tests/bugs/12326-throw-requires-semicolon.slang

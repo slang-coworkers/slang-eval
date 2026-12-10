@@ -1,0 +1,10 @@
+{
+ "issue": 10614,
+ "fix_pr": 10720,
+ "base_commit": "4f35f2cfe8a94e33fa3fec52a82e86c438bb62c0",
+ "gpu_tests": [],
+ "reference_tests": [
+  "tests/diagnostics/volatile-typedef.slang",
+  "tests/diagnostics/volatile.slang"
+ ]
+}

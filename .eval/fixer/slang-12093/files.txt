@@ -1,0 +1,4 @@
+tests/bugs/12093-vec4-initialization-deprecated.slang
+tests/bugs/12093-vec4-initialization.slang
+tests/diagnostics/vec4-init-with-3-elements-2026.slang
+tests/diagnostics/vec4-init-with-3-elements.slang

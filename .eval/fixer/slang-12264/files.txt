@@ -1,0 +1,1 @@
+tests/diagnostics/missing-return-is-error-in-slang-202c.slang

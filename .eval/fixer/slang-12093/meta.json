@@ -1,0 +1,15 @@
+{
+ "issue": 12093,
+ "fix_pr": 12141,
+ "base_commit": "08024eda7b24f8127b98514b8c0abe047d74c2db",
+ "gpu_tests": [
+  "tests/glsl/integer_pack.slang"
+ ],
+ "reference_tests": [
+  "tests/bugs/12093-vec4-initialization-deprecated.slang",
+  "tests/bugs/12093-vec4-initialization.slang",
+  "tests/diagnostics/vec4-init-with-3-elements-2026.slang",
+  "tests/diagnostics/vec4-init-with-3-elements.slang",
+  "tests/glsl/integer_pack.slang"
+ ]
+}

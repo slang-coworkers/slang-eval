@@ -1,0 +1,12 @@
+{
+ "issue": 9691,
+ "fix_pr": 10458,
+ "base_commit": "6822e29828526030fa00481fb6cf1bbbdab0cc90",
+ "gpu_tests": [],
+ "reference_tests": [
+  "tests/diagnostics/bracketed-attribute-list-placement.slang",
+  "tests/diagnostics/invalid-paq-stage-names.slang",
+  "tests/diagnostics/raypayload-missing-access-qualifiers.slang",
+  "tests/hlsl/raypayload-attribute-paq.slang"
+ ]
+}

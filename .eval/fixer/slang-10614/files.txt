@@ -1,0 +1,2 @@
+tests/diagnostics/volatile-typedef.slang
+tests/diagnostics/volatile.slang

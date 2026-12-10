@@ -1,0 +1,11 @@
+{
+ "issue": 11983,
+ "fix_pr": 12148,
+ "base_commit": "546ad18f7053abd5c415a575b99d60355657c30b",
+ "gpu_tests": [],
+ "reference_tests": [
+  "tests/spirv/debug-function-scope-separate-compilation-module.slang",
+  "tests/spirv/debug-function-scope-separate-compilation.slang",
+  "tests/spirv/debug-global-variable-source-import.slang"
+ ]
+}

@@ -1,0 +1,4 @@
+tests/bugs/gh-11829-include-path.slang
+tests/diagnostics/char-literal-errors.slang
+tests/diagnostics/import-backslash-path.slang
+tests/diagnostics/string-literal-errors.slang

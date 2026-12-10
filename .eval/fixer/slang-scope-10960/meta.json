@@ -1,0 +1,9 @@
+{
+ "issue": 10960,
+ "fix_pr": 10964,
+ "base_commit": "51429aa217a3337ec21d4e91eaabfb68f79fc25c",
+ "gpu_tests": [],
+ "reference_tests": [
+  "tests/bugs/std430-struct-stride.slang"
+ ]
+}

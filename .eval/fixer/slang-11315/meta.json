@@ -1,0 +1,10 @@
+{
+ "issue": 11315,
+ "fix_pr": 12117,
+ "base_commit": "6c837d317907b0a7344b4762f430f4a99ed315f8",
+ "gpu_tests": [],
+ "reference_tests": [
+  "tests/bugs/11315-cast-to-void.slang",
+  "tests/language-feature/nodiscard-void-cast.slang"
+ ]
+}

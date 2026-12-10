@@ -1,0 +1,4 @@
+tests/diagnostics/bracketed-attribute-list-placement.slang
+tests/diagnostics/invalid-paq-stage-names.slang
+tests/diagnostics/raypayload-missing-access-qualifiers.slang
+tests/hlsl/raypayload-attribute-paq.slang

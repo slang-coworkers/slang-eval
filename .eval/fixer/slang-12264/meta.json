@@ -1,0 +1,9 @@
+{
+ "issue": 12264,
+ "fix_pr": 13460,
+ "base_commit": "3c9112588c1ed4842460239212d5c82299ed428a",
+ "gpu_tests": [],
+ "reference_tests": [
+  "tests/diagnostics/missing-return-is-error-in-slang-202c.slang"
+ ]
+}

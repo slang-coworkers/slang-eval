@@ -1,0 +1,2 @@
+tests/language-feature/operator-overload/operator-declared-as-member-allowed.slang
+tests/language-feature/operator-overload/operator-declared-as-member.slang

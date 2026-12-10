@@ -1,0 +1,13 @@
+{
+ "issue": 10700,
+ "fix_pr": 10816,
+ "base_commit": "ee50d090ee8c063af69f062c286ca4916cd6a336",
+ "gpu_tests": [],
+ "reference_tests": [
+  "tests/diagnostics/deprecation.slang",
+  "tests/language-feature/api-deprecation.slang",
+  "tests/language-feature/api-removed-since-1.slang",
+  "tests/language-feature/api-removed-since-2-helper.slang",
+  "tests/language-feature/api-removed-since-2.slang"
+ ]
+}

@@ -1,0 +1,10 @@
+{
+ "issue": 12761,
+ "fix_pr": 12781,
+ "base_commit": "830707cefdcbd07c86bb1b76eafc0ecf4781eeae",
+ "gpu_tests": [],
+ "reference_tests": [
+  "tests/language-feature/operator-overload/operator-declared-as-member-allowed.slang",
+  "tests/language-feature/operator-overload/operator-declared-as-member.slang"
+ ]
+}

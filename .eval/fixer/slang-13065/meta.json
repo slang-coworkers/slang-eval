@@ -1,0 +1,10 @@
+{
+ "issue": 13065,
+ "fix_pr": 13094,
+ "base_commit": "9863c26c8329f10ec10a23d6f421c56c9b2aad39",
+ "gpu_tests": [],
+ "reference_tests": [
+  "tests/compute/compile-time-loop.slang",
+  "tests/diagnostics/compile-time-for.slang"
+ ]
+}

@@ -1,0 +1,9 @@
+{
+ "issue": 12239,
+ "fix_pr": 12252,
+ "base_commit": "19d1d4065bcdbe2c1e0817f9ead7c4d245758e5d",
+ "gpu_tests": [],
+ "reference_tests": [
+  "tests/diagnostics/bad-case-placement.slang"
+ ]
+}

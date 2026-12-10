@@ -1,0 +1,10 @@
+{
+ "issue": 12918,
+ "fix_pr": 12919,
+ "base_commit": "eab3e0ee44af1afe3cdf6118673a4c1e38c4907b",
+ "gpu_tests": [],
+ "reference_tests": [
+  "tests/spirv/debug-resource-aliases.slang",
+  "tests/spirv/debug-value-unsupported-operand.slang"
+ ]
+}

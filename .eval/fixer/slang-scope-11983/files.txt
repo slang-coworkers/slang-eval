@@ -1,0 +1,2 @@
+tests/spirv/debug-function-scope-separate-compilation.slang
+tests/spirv/debug-global-variable-source-import.slang
