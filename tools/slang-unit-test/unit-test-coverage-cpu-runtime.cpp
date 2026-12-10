@@ -1,6 +1,7 @@
 // unit-test-coverage-cpu-runtime.cpp
 
 #include "core/slang-list.h"
+#include "core/slang-string-util.h"
 #include "core/slang-string.h"
 #include "slang-com-ptr.h"
 #include "slang.h"
@@ -12,16 +13,16 @@
 
 using namespace Slang;
 
-// End-to-end runtime test for the CPU shader-coverage path.
+// End-to-end runtime tests for the CPU shader-coverage path.
 //
 // The compile-time contract (metadata shape, atomic helper selection,
 // GlobalParams packing) is covered by `unit-test-coverage-tracing-metadata.cpp`
 // and the filecheck tests under `tests/language-feature/coverage/`. What none
 // of those verify is that a host following the documented CPU binding recipe
-// actually observes correct execution counts. This test closes that gap:
+// actually observes correct execution counts. These tests close that gap:
 //
-//   1. compile a compute shader with `-trace-coverage` for
-//      `SLANG_SHADER_HOST_CALLABLE`,
+//   1. compile a compute shader with `-trace-coverage` (or
+//      `-trace-branch-coverage`) for `SLANG_SHADER_HOST_CALLABLE`,
 //   2. discover the hidden `__slang_coverage` buffer through
 //      `ISyntheticResourceMetadata`'s CPU uniform-marshaling contract
 //      (`uniformOffset` / `uniformStride`),
@@ -29,9 +30,9 @@ using namespace Slang;
 //      payload at that offset,
 //   4. invoke the kernel in-process through `getEntryPointHostCallable`,
 //   5. validate the counter values against the exact execution counts the
-//      dispatch must produce (including a zero count for an unreached
-//      branch), for both the default uint64 and opt-down uint32 counter
-//      widths.
+//      dispatch must produce: per line (including a zero count for an
+//      unreached branch) for both the default uint64 and opt-down uint32
+//      counter widths, and per branch arm for `?:`, `&&`, `||` and `if`.
 
 namespace
 {
@@ -365,6 +366,169 @@ static void runCoverageCpuRuntimeTest(slang::IGlobalSession* globalSession, int 
     }
 }
 
+// Each branch site is attributed to the expression its arms record: the
+// condition of an `if` or a `?:`, the left operand of `&&` or `||`. Sites that
+// share a line are told apart by column. The mixed chain parses as
+// `(A && B) || (C && D)`, so its `||` records `A && B`, whose position is that
+// expression's `&&` token; the `if` records its whole condition, whose position
+// is its `&&` token, while the `&&` inside records `(t != 0u)`.
+static const char* const kExpressionBranchShaderSource = R"(
+RWStructuredBuffer<uint> outputBuffer;
+
+[shader("compute")]
+[numthreads(4, 1, 1)]
+void computeMain(uint3 tid : SV_DispatchThreadID)
+{
+    uint t = tid.x;
+    uint picked = (t == 3u) ? 10u : 20u;
+    uint nested = (t == 0u) ? 100u : (t == 1u) ? 200u : 300u;
+    bool both = (t != 0u) && (t != 2u);
+    bool either = (t == 1u) || (t == 2u);
+    bool mixed = (t != 0u) && (t != 2u) || (t == 2u) && (t != 3u);
+    uint value = picked + nested + uint(both) + uint(either) * 2u + uint(mixed) * 4u;
+    if ((t != 0u) && (t != 3u))
+        value += 1000u;
+    outputBuffer[t] = value;
+}
+)";
+
+// Return the 1-based column of the first match of `needle` on 1-based source
+// line `line`, or 0 if there is none.
+static uint32_t findColumnOnLine(const char* source, uint32_t line, const char* needle)
+{
+    List<UnownedStringSlice> lines;
+    StringUtil::calcLines(UnownedStringSlice(source), lines);
+    if (line == 0 || line > uint32_t(lines.getCount()))
+        return 0;
+    const Index column = lines[line - 1].indexOf(UnownedStringSlice(needle));
+    return column < 0 ? 0 : uint32_t(column + 1);
+}
+
+// Compile the expression shader with branch coverage, execute one 4-thread
+// group, and validate the exact true/false arm counts of every `?:`, `&&`
+// and `||` site, and of an `if` whose condition is an `&&`. With `t` in 0..3:
+//   - `(t == 3u) ? ...` takes the true arm once and the false arm three times;
+//   - the nested `(t == 1u) ? ...` is reached only by the three threads that
+//     fail `t == 0u`;
+//   - `(t != 0u) && ...` is true for three threads, so its right operand is
+//     evaluated three times;
+//   - `(t == 1u) || ...` is true once, so its right operand is evaluated three
+//     times;
+//   - in the mixed chain, the `||` sees `A && B` true for t = 1 and t = 3, and
+//     only t = 0 and t = 2 reach the second `&&`;
+//   - the `if` is taken by t = 1 and t = 2.
+static void runExpressionBranchCoverageTest(slang::IGlobalSession* globalSession)
+{
+    slang::CompilerOptionEntry coverageOption = {};
+    coverageOption.name = slang::CompilerOptionName::TraceBranchCoverage;
+    coverageOption.value.kind = slang::CompilerOptionValueKind::Int;
+    coverageOption.value.intValue0 = 1;
+
+    // Branch coverage alone keeps the default 64-bit counters.
+    CoverageDispatch dispatch;
+    compileAndDispatch(
+        globalSession,
+        kExpressionBranchShaderSource,
+        &coverageOption,
+        1,
+        8,
+        dispatch);
+    auto coverage = dispatch.coverage;
+    const uint32_t counterCount = coverage->getCounterCount();
+
+    // The instrumented kernel must still compute
+    // picked + nested + both + 2 * either + 4 * mixed, plus 1000 when the
+    // `if` is taken.
+    const uint32_t expectedOutputs[kThreadCount] = {120, 1227, 1326, 315};
+    for (uint32_t t = 0; t < kThreadCount; ++t)
+        SLANG_CHECK(dispatch.outputValues[t] == expectedOutputs[t]);
+
+    struct ExpectedSite
+    {
+        const char* lineText;
+        // The first match on the line starts the expression the site records.
+        const char* recordedText;
+        uint64_t trueCount;
+        uint64_t falseCount;
+    };
+    const ExpectedSite expectedSites[] = {
+        {"uint picked =", "(t == 3u)", 1, 3},
+        {"uint nested =", "(t == 0u)", 1, 3},
+        {"uint nested =", "(t == 1u)", 1, 2},
+        {"bool both =", "(t != 0u)", 3, 1},
+        {"bool either =", "(t == 1u)", 1, 3},
+        {"bool mixed =", "(t != 0u)", 3, 1},
+        {"bool mixed =", "&&", 2, 2},
+        {"bool mixed =", "(t == 2u)", 1, 1},
+        {"if ((t != 0u) && (t != 3u))", "&&", 2, 2},
+        {"if ((t != 0u) && (t != 3u))", "(t != 0u)", 3, 1},
+    };
+    const uint32_t expectedSiteCount = SLANG_COUNT_OF(expectedSites);
+
+    uint32_t branchEntryCount = 0;
+    for (uint32_t i = 0; i < coverage->getEntryCount(); ++i)
+    {
+        slang::CoverageEntryInfo entry;
+        SLANG_CHECK_ABORT(coverage->getEntryInfo(i, &entry) == SLANG_OK);
+        if (entry.kind == slang::CoverageEntryKind::Branch)
+            ++branchEntryCount;
+    }
+    SLANG_CHECK(branchEntryCount == 2 * expectedSiteCount);
+
+    uint32_t siteIDs[SLANG_COUNT_OF(expectedSites)] = {};
+    for (uint32_t s = 0; s < expectedSiteCount; ++s)
+    {
+        const ExpectedSite& expected = expectedSites[s];
+        const uint32_t line = findLineContaining(kExpressionBranchShaderSource, expected.lineText);
+        SLANG_CHECK_ABORT(line != 0);
+        const uint32_t column =
+            findColumnOnLine(kExpressionBranchShaderSource, line, expected.recordedText);
+        SLANG_CHECK_ABORT(column != 0);
+
+        // Exactly one true arm and one false arm sit at this position, and
+        // they share one branch-site ID.
+        uint32_t trueArms = 0;
+        uint32_t falseArms = 0;
+        uint32_t trueSiteID = 0;
+        uint32_t falseSiteID = 0;
+        uint64_t trueCount = 0;
+        uint64_t falseCount = 0;
+        for (uint32_t i = 0; i < coverage->getEntryCount(); ++i)
+        {
+            slang::CoverageEntryInfo entry;
+            SLANG_CHECK_ABORT(coverage->getEntryInfo(i, &entry) == SLANG_OK);
+            if (entry.kind != slang::CoverageEntryKind::Branch || entry.line != line ||
+                entry.startColumn != column)
+                continue;
+            SLANG_CHECK_ABORT(entry.counterIndex < counterCount);
+            if (entry.branchArmKind == slang::CoverageBranchArmKind::TrueArm)
+            {
+                ++trueArms;
+                trueSiteID = entry.branchSiteID;
+                trueCount = dispatch.getCounter(entry.counterIndex);
+            }
+            else if (entry.branchArmKind == slang::CoverageBranchArmKind::FalseArm)
+            {
+                ++falseArms;
+                falseSiteID = entry.branchSiteID;
+                falseCount = dispatch.getCounter(entry.counterIndex);
+            }
+        }
+        SLANG_CHECK(trueArms == 1);
+        SLANG_CHECK(falseArms == 1);
+        SLANG_CHECK(trueSiteID != 0 && trueSiteID == falseSiteID);
+        SLANG_CHECK(trueCount == expected.trueCount);
+        SLANG_CHECK(falseCount == expected.falseCount);
+        siteIDs[s] = trueSiteID;
+    }
+
+    // Every source site, including the `if` and the `&&` in its condition,
+    // is a distinct branch site.
+    for (uint32_t a = 0; a < expectedSiteCount; ++a)
+        for (uint32_t b = a + 1; b < expectedSiteCount; ++b)
+            SLANG_CHECK(siteIDs[a] != siteIDs[b]);
+}
+
 // Create a private global session whose C++ downstream compiler is pinned
 // for the host-callable transition, or ignore the calling test when the
 // machine has none.
@@ -414,4 +578,11 @@ SLANG_UNIT_TEST(coverageCpuRuntimeDispatch)
     // the opt-down width exercises `_slang_atomic_add_u32`.
     runCoverageCpuRuntimeTest(globalSession, 8);
     runCoverageCpuRuntimeTest(globalSession, 4);
+}
+
+SLANG_UNIT_TEST(coverageCpuRuntimeExpressionBranches)
+{
+    ComPtr<slang::IGlobalSession> globalSession;
+    createCppHostCallableGlobalSession(globalSession);
+    runExpressionBranchCoverageTest(globalSession);
 }
