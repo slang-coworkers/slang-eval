@@ -2802,6 +2802,28 @@ __generic<T> __extension vector<T, 4>
     [__unsafeForceInlineEarly]
     __intrinsic_op($(kIROp_MakeVector))
     __init(T x, vector<T,3> yzw);
+
+    // A scalar and a 2-component vector supply only three components. Without the two
+    // declarations below, overload resolution splats the scalar to `vector<T,2>` and
+    // selects `__init(vector<T,2> xy, vector<T,2> zw)`, which silently duplicates the
+    // scalar. These declarations match such calls exactly so that each use is reported,
+    // and they keep the duplicated result for code compiled before Slang 2026.
+
+    [__unsafeForceInlineEarly]
+    [deprecated("duplicates the scalar to build (x, x, yz.x, yz.y); pass four components instead, such as vector<T,4>(x, x, yz)")]
+    [RemovedSince(2026, "a 4-component vector needs four components; pass them explicitly, such as vector<T,4>(x, x, yz)")]
+    __init(T x, vector<T,2> yz)
+    {
+        this = vector<T,4>(x, x, yz);
+    }
+
+    [__unsafeForceInlineEarly]
+    [deprecated("duplicates the scalar to build (xy.x, xy.y, z, z); pass four components instead, such as vector<T,4>(xy, z, z)")]
+    [RemovedSince(2026, "a 4-component vector needs four components; pass them explicitly, such as vector<T,4>(xy, z, z)")]
+    __init(vector<T,2> xy, T z)
+    {
+        this = vector<T,4>(xy, z, z);
+    }
 }
 
 ${

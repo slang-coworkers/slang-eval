@@ -47,3 +47,7 @@ Slang language version 2026 brings these changes on top of Slang 2025:
   in GLSL source code for compatibility reasons.
 - Interface-typed variables can no longer be default-initialized. See GitHub issue
   [#9191](https://github.com/shader-slang/slang/issues/9191) for details.
+- A 4-component vector can no longer be constructed from one scalar and one 2-component vector, as in
+  `int4(1, int2(2, 3))` or `int4 v = { int2(1, 2), 3 };`. Earlier language versions splat the scalar to a
+  2-component vector, so it appears twice in the result, and report a deprecation warning. Pass all four
+  components instead, for example `int4(1, 1, int2(2, 3))`.
