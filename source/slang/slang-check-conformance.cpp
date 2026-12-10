@@ -189,15 +189,10 @@ Witness* SemanticsVisitor::getDiffTypeInfoWitness(DeclRef<FunctionDeclBase> call
             ? nullptr
             : getDiffWitness(funcType->getResultType());
 
-    auto thisValueType = getTypeForThisExpr(this, callableDeclRef);
+    auto thisValueType = getThisArgumentType(this, callableDeclRef);
     Type* thisParamType = nullptr;
 
-    if (callableDeclRef.getDecl()->hasModifier<HLSLStaticModifier>() ||
-        as<ConstructorDecl>(callableDeclRef.getDecl()))
-    {
-        thisParamType = nullptr;
-    }
-    else if (thisValueType.type)
+    if (thisValueType.type)
     {
         if (thisValueType.isLeftValue)
             thisParamType = astBuilder->getBorrowInOutParamType(thisValueType.type);

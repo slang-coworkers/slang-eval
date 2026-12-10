@@ -1867,6 +1867,16 @@ QualType getTypeForThisExpr(SemanticsVisitor* visitor, DeclRef<FunctionDeclBase>
     return nullptr;
 }
 
+QualType getThisArgumentType(SemanticsVisitor* visitor, DeclRef<FunctionDeclBase> funcDeclRef)
+{
+    // A static method or a constructor has a `this` type in its body's scope, but a call to
+    // it is not made on a `this` value.
+    if (funcDeclRef.getDecl()->hasModifier<HLSLStaticModifier>() ||
+        as<ConstructorDecl>(funcDeclRef.getDecl()))
+        return QualType();
+    return getTypeForThisExpr(visitor, funcDeclRef);
+}
+
 Type* SemanticsVisitor::resolveType(Type* type)
 {
     return (Type*)resolveVal(type);

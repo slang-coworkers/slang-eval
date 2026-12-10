@@ -4493,6 +4493,12 @@ QualType getTypeForThisExpr(SemanticsVisitor* visitor, FunctionDeclBase* funcDec
 
 QualType getTypeForThisExpr(SemanticsVisitor* visitor, DeclRef<FunctionDeclBase> funcDeclRef);
 
+/// Return the type of the `this` value that a call to `funcDeclRef` is made on, or a null
+/// type if the call takes no `this` value, as for a global function, a static method or a
+/// constructor. The type is an l-value when the call can modify `this`, as for a
+/// `[mutating]` method.
+QualType getThisArgumentType(SemanticsVisitor* visitor, DeclRef<FunctionDeclBase> funcDeclRef);
+
 bool isUnsizedArrayType(Type* type);
 
 bool isInterfaceType(Type* type);
