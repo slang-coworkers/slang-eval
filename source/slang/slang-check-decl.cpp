@@ -7707,7 +7707,12 @@ bool SemanticsVisitor::trySynthesizeMethodRequirementWitness(
         // `static int method(Packed p, int x)` is not satisfied through this path: a `Packed`
         // cannot act as `this` for `MyStruct.method`.
         //
+        // When the interface gives the requirement a default body, that body is the static
+        // implementation for a type that declares none, and we do not use an instance method
+        // of the same name in its place.
+        //
         if (!baseOverloadedExpr->lookupResult2.isValid() && synArgs.getCount() > 0 &&
+            !hasDefaultImpl(requiredMemberDeclRef) &&
             synArgs[0]->type->equals(getThisTypeOfNonStaticMembers(this, context->conformingType)))
         {
             // Restore the full lookup result and keep only non-static items.
