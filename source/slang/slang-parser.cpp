@@ -5950,8 +5950,17 @@ static Decl* parseEnumDecl(Parser* parser)
     // TODO: diagnose this with a warning some day, and move
     // toward deprecating it.
     //
-    bool isEnumClass = AdvanceIf(parser, "class");
+    Token classToken;
+    bool isEnumClass = AdvanceIf(parser, "class", &classToken);
     bool isUnscoped = false;
+
+    if (isEnumClass)
+    {
+        auto enumClassModifier = parser->astBuilder->create<EnumClassModifier>();
+        enumClassModifier->loc = classToken.loc;
+        enumClassModifier->keywordName = classToken.getName();
+        addModifier(decl, enumClassModifier);
+    }
 
     if (!isEnumClass)
     {

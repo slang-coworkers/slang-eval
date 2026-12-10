@@ -1028,6 +1028,16 @@ class UnscopedEnumAttribute : public Attribute
     FIDDLE(...)
 };
 
+// Marks an enum declared with `enum class`.
+FIDDLE()
+class EnumClassModifier : public Modifier
+{
+    FIDDLE(...)
+
+    // Enums are scoped by default, so the keyword has no effect of its own;
+    // the marker lets the checker report a contradicting `[UnscopedEnum]`.
+};
+
 // Marks a enum to have `flags` semantics, where each enum case is a bitfield.
 FIDDLE()
 class FlagsAttribute : public Attribute
