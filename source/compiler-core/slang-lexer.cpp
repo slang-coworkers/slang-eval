@@ -1654,6 +1654,11 @@ String getFileNameTokenValue(Token const& token)
     // (this is import on Windows, where `\\` is a valid
     // path separator character).
 
+    // A raw string has no escape sequences either, but its delimiters are longer than one
+    // character.
+    if (content.startsWith("R"))
+        return getRawStringLiteralTokenValue(token);
+
     // Just trim off the first and last characters to remove the quotes
     // (whether they were `""` or `<>`.
     if (content.getLength() < 2)

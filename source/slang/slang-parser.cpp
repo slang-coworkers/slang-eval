@@ -1319,8 +1319,9 @@ static void parseFileReferenceDeclBase(Parser* parser, FileReferenceDeclBase* de
 
     if (peekTokenType(parser) == TokenType::StringLiteral)
     {
+        // A quoted module reference is a file path, read verbatim like an `#include` path.
         auto nameToken = parser->ReadToken(TokenType::StringLiteral);
-        auto nameString = getStringLiteralTokenValue(nameToken, parser->sink);
+        auto nameString = getFileNameTokenValue(nameToken);
         auto moduleName = getName(parser, nameString);
 
         decl->moduleNameAndLoc = NameLoc(moduleName, nameToken.loc);

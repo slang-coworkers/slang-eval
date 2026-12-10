@@ -176,8 +176,9 @@ struct Lexer
 // A malformed escape sequence is diagnosed to `sink`.
 String getStringLiteralTokenValue(Token const& token, DiagnosticSink* sink);
 
-// Returns the text between the quotes of a quote-form `#include` path token without
-// decoding its escape sequences, so that `\` can be a path separator.
+// Returns the file path named by a quoted file reference, such as the path of a quote-form
+// `#include` or of `import "..."`, without decoding escape sequences, so that `\` can be a
+// path separator. For a raw string token, returns its content between the delimiters.
 String getFileNameTokenValue(Token const& token);
 
 // Note about integer literal values. This is the underlying storage type, but
