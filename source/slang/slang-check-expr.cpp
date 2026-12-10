@@ -6810,7 +6810,6 @@ Expr* SemanticsExprVisitor::visitModifiedTypeExpr(ModifiedTypeExpr* expr)
                             m_astBuilder->getIntType(),
                             kMatrixLayoutMode_RowMajor));
                 }
-                expr->type = m_astBuilder->getTypeType(baseType);
             }
             else
             {
@@ -6826,11 +6825,13 @@ Expr* SemanticsExprVisitor::visitModifiedTypeExpr(ModifiedTypeExpr* expr)
         modifierVals.add(modifierVal);
     }
 
+    // A rejected modifier has already been diagnosed, so the expression still denotes
+    // `baseType` instead of being reported a second time as something that is not a type.
+    //
+    Type* resultType = baseType;
     if (modifierVals.getCount())
-    {
-        auto modifiedType = m_astBuilder->getModifiedType(baseType, modifierVals);
-        expr->type = m_astBuilder->getTypeType(modifiedType);
-    }
+        resultType = m_astBuilder->getModifiedType(baseType, modifierVals);
+    expr->type = m_astBuilder->getTypeType(resultType);
     return expr;
 }
 
@@ -6857,12 +6858,18 @@ Val* SemanticsExprVisitor::checkTypeModifier(Modifier* modifier, Type* type)
         getSink()->diagnose(Diagnostics::ConstNotAllowedOnType{.location = modifier->loc});
         return nullptr;
     }
+    else if (as<GLSLVolatileModifier>(modifier))
+    {
+        // The parser expands `volatile` into an `HLSLVolatileModifier` followed by a
+        // `GLSLVolatileModifier`, and the first one already reports the keyword.
+        return nullptr;
+    }
     else
     {
-        // TODO: more complete error message here
-        getSink()->diagnose(Diagnostics::Unexpected{
-            .message = "unknown type modifier in semantic checking",
-            .location = modifier->loc});
+        // When no declaration follows a type specifier, the parser leaves every modifier
+        // written before it on the type expression, so a declaration modifier such as
+        // `static` in `RWStructuredBuffer<static int>` reaches this point as user error.
+        getSink()->diagnose(Diagnostics::ModifierNotAllowed{.modifier = modifier});
         return nullptr;
     }
 }
