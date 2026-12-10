@@ -2835,6 +2835,13 @@ err(
     span { loc = "expr:Expr", message = "unexpected form for 'enum' tag value expression" }
 )
 
+warning(
+    "enum-case-value-overflow",
+    32004,
+    "implicit enumerator value overflows the tag type",
+    span { loc = "decl:Decl", message = "implicit value of enumerator '~decl' overflows its tag type '~tagType:Type'" }
+)
+
 -- 303xx: interfaces and associated types
 
 err(

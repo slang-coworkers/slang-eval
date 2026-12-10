@@ -11623,6 +11623,80 @@ void SemanticsDeclBasesVisitor::visitEnumDecl(EnumDecl* decl)
     }
 }
 
+/// The tag value of an enum case without an explicit value, together with whether the exact
+/// value overflows the tag type of the enum.
+struct ImplicitEnumTag
+{
+    IntegerLiteralValue value = 0;
+    bool doesOverflow = false;
+};
+
+/// Return the implicit tag of the enum case that follows a case with tag `previous`.
+///
+/// The exact implicit value is one more than the previous value, or the next bit (`1` after
+/// `0`) in a `[Flags]` enum. We wrap that value to `tagType` the way a cast does, so that the
+/// constant value of the case is the value that the generated code holds. Consider this
+/// example:
+///
+///     enum E : uint8_t { A = 254, B, C, D }
+///
+/// `B` is 255. The exact value of `C` is 256, which overflows `uint8_t` and wraps to 0. The
+/// exact value of `D` is 257, which also overflows and wraps to 1: once an implicit value
+/// overflows, every implicit value after it does too. A flag overflows when a set bit moves
+/// past the width of the tag type; the sign bit of a signed tag type holds a flag like any
+/// other bit.
+///
+static ImplicitEnumTag getNextImplicitEnumTag(Type* tagType, bool isFlags, ImplicitEnumTag previous)
+{
+    auto basicType = as<BasicExpressionType>(unwrapModifiedType(tagType));
+
+    // A `bool` tag holds only 0 and 1. The implicit value after 0 is 1, and every exact
+    // implicit value after 1 is at least 2, which overflows and converts to 1.
+    if (basicType && basicType->getBaseType() == BaseType::Bool)
+        return {1, previous.doesOverflow || previous.value != 0};
+
+    // `getMaximumTypeBitSize` has no width for a tag type that is neither an integer type nor
+    // `bool`. `validateEnumTagType` has already reported such a type, and we give the cases
+    // of its enum the values of an `int64_t` tag.
+    int bitCount = 64;
+    bool isSignedTag = true;
+    if (int tagBitCount = getMaximumTypeBitSize(basicType))
+    {
+        bitCount = tagBitCount;
+        isSignedTag = (BaseTypeInfo::getInfo(basicType->getBaseType()).flags &
+                       BaseTypeInfo::Flag::Signed) != 0;
+    }
+
+    // We compute with the bits of the previous value within the width of the tag type in
+    // unsigned arithmetic, so that a 64-bit tag type cannot overflow the C++ arithmetic itself.
+    const uint64_t mask = bitCount == 64 ? ~uint64_t(0) : (uint64_t(1) << bitCount) - 1;
+    const uint64_t topBit = uint64_t(1) << (bitCount - 1);
+    const uint64_t previousBits = uint64_t(previous.value) & mask;
+
+    ImplicitEnumTag next;
+    uint64_t nextBits;
+    if (!isFlags)
+    {
+        const uint64_t maxBits = isSignedTag ? topBit - 1 : mask;
+        next.doesOverflow = previous.doesOverflow || previousBits == maxBits;
+        nextBits = (previousBits + 1) & mask;
+    }
+    else if (previousBits == 0 && !previous.doesOverflow)
+    {
+        nextBits = 1;
+    }
+    else
+    {
+        next.doesOverflow = previous.doesOverflow || (previousBits & topBit) != 0;
+        nextBits = (previousBits << 1) & mask;
+    }
+
+    if (isSignedTag && (nextBits & topBit))
+        nextBits |= ~mask;
+    next.value = IntegerLiteralValue(nextBits);
+    return next;
+}
+
 void SemanticsDeclBodyVisitor::visitEnumDecl(EnumDecl* decl)
 {
     SLANG_OUTER_SCOPE_CONTEXT_DECL_RAII(this, decl);
@@ -11655,7 +11729,7 @@ void SemanticsDeclBodyVisitor::visitEnumDecl(EnumDecl* decl)
 
     // For any enum case that didn't provide an explicit
     // tag value, derived an appropriate tag value.
-    IntegerLiteralValue defaultTag = isEnumFlags ? 1 : 0;
+    ImplicitEnumTag defaultTag = {isEnumFlags ? 1 : 0, false};
     for (auto caseDecl : decl->getMembersOfType<EnumCaseDecl>())
     {
         if (auto explicitTagValExpr = caseDecl->tagExpr)
@@ -11671,7 +11745,7 @@ void SemanticsDeclBodyVisitor::visitEnumDecl(EnumDecl* decl)
                 caseDecl->tagVal = explicitTagVal;
                 if (auto constIntVal = as<ConstantIntVal>(explicitTagVal))
                 {
-                    defaultTag = constIntVal->getValue();
+                    defaultTag = {constIntVal->getValue(), false};
                 }
                 else
                 {
@@ -11690,28 +11764,23 @@ void SemanticsDeclBodyVisitor::visitEnumDecl(EnumDecl* decl)
         }
         else
         {
+            if (defaultTag.doesOverflow)
+            {
+                getSink()->diagnose(
+                    Diagnostics::EnumCaseValueOverflow{.tagType = tagType, .decl = caseDecl});
+            }
+
             // This tag has no initializer, so it should use
             // the default tag value we are tracking.
             IntegerLiteralExpr* tagValExpr = m_astBuilder->create<IntegerLiteralExpr>();
             tagValExpr->loc = caseDecl->loc;
             tagValExpr->type = QualType(tagType);
-            tagValExpr->value = defaultTag;
+            tagValExpr->value = defaultTag.value;
             caseDecl->tagExpr = tagValExpr;
-            caseDecl->tagVal = m_astBuilder->getIntVal(enumType, defaultTag);
+            caseDecl->tagVal = m_astBuilder->getIntVal(enumType, defaultTag.value);
         }
 
-        // Default tag for the next case will be one more than
-        // for the most recent case.
-        //
-        if (!isEnumFlags)
-            defaultTag++;
-        else
-        {
-            if (defaultTag == 0)
-                defaultTag = 1;
-            else
-                defaultTag <<= 1;
-        }
+        defaultTag = getNextImplicitEnumTag(tagType, isEnumFlags, defaultTag);
     }
 }
 
