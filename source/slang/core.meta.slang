@@ -5013,8 +5013,6 @@ attribute_syntax [deprecated(message: String)] : DeprecatedAttribute;
 /// @param languageVersion  The first version from which the declaration is considered deprecated.
 /// @param message The diagnostic message to show when the declaration is used.
 ///
-/// This attribute is used for a scheduled deprecation of a declaration.
-///
 /// A warning is triggered when a declaration tagged with
 /// `[DeprecatedSince]` is referenced by a module that is compiled with
 /// language version `languageVersion` or higher. When `[RemovedSince]`

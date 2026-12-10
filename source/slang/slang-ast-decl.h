@@ -381,15 +381,14 @@ class LetDecl : public VarDecl
     FIDDLE(...)
 };
 
-// A `static const` alias that the parser declares in the enclosing scope for each case of a
-// non-generic unscoped enum, so code can refer to the case by its unqualified name. The
-// alias's initializer refers to the case.
+// The `static const` alias of a case of a non-generic unscoped enum, which lets code refer
+// to the case by its unqualified name. Its initializer refers to the case.
 FIDDLE()
 class UnscopedEnumCaseAliasDecl : public LetDecl
 {
     FIDDLE(...)
 
-    // The enum case that this alias stands for. The parser assigns this non-null pointer.
+    // The enum case that this alias stands for; never null.
     FIDDLE() EnumCaseDecl* enumCase = nullptr;
 };
 
