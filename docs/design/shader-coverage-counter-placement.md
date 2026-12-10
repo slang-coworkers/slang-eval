@@ -231,13 +231,12 @@ Branch coverage inserts counters at selected control-flow arm entry
 points. It answers "which branch outcome was selected?" It does not
 insert counters before every statement inside the selected arm.
 
-The current scope is source statement/control-flow coverage for:
-`if`/`else`, `for`/`while`/`do while` loop-condition outcomes, and
-`switch` case/default dispatch arms. Expression-level control flow,
-including short-circuit `&&` / `||` and ternary `?:`, is intentionally
-not instrumented by this mode yet. `return`, `break`, and `continue`
-are represented through the branch arm that reaches them rather than
-as separate branch entries.
+The current scope is source control-flow coverage for: `if`/`else`,
+`for`/`while`/`do while` loop-condition outcomes, `switch` case/default
+dispatch arms, scalar `?:` conditions, and the left operand of
+short-circuiting `&&` / `||`. `return`, `break`, and `continue` are
+represented through the branch arm that reaches them rather than as
+separate branch entries.
 
 ### If / Else
 
@@ -431,6 +430,82 @@ body_default:
 If a switch has no `default`, branch coverage creates a synthetic
 no-match default arm so the report can distinguish "no case matched"
 from "the switch was not reached."
+
+### Conditional and Short-Circuit Operators
+
+A scalar `?:` and a short-circuiting `&&` or `||` evaluate an operand
+only conditionally, so each is a branch site with a true and a false
+arm. Consider:
+
+```slang
+uint picked = c ? x : y;
+bool both = a && b;
+bool either = a || b;
+```
+
+Lowering already turns each of these into a two-way branch, and the
+counters go at the start of its arms:
+
+```slang
+uint picked;
+if (c)
+{
+    coverageAtomic("branch: ?: true");
+    picked = x;
+}
+else
+{
+    coverageAtomic("branch: ?: false");
+    picked = y;
+}
+
+bool both;
+if (a)
+{
+    coverageAtomic("branch: && true");
+    both = b;
+}
+else
+{
+    coverageAtomic("branch: && false");
+    both = false;
+}
+
+bool either;
+if (a)
+{
+    coverageAtomic("branch: || true");
+    either = true;
+}
+else
+{
+    coverageAtomic("branch: || false");
+    either = b;
+}
+```
+
+The `?:` arms record its condition, like an `if`/`else`. The `&&` and
+`||` arms record the left operand, whose value decides whether the
+right operand is evaluated: the `&&` true arm and the `||` false arm
+count how often the right operand runs. Each site is attributed to the
+expression its arms record — the `?:` condition, the `&&` / `||` left
+operand — as an `if` is attributed to its condition. An `if (a && b)`
+therefore reports its own site at the `&&` and the `&&` site at `a`, so
+the two sites never share a source position.
+
+The last right operand gets no arms of its own. When the expression is
+the condition of an `if` or a loop, that statement's site records the
+outcome; when it is used as a value, as in `bool r = a && b;`,
+observing the outcome would need control flow that the shader does not
+have.
+
+Forms that do not branch get no entries: a vector `?:` and a vector
+`&&` / `||` evaluate every operand, and `-disable-short-circuit` turns
+`&&` and `||` into plain operators. An expression in a global's
+initializer, as in `static bool g = a && b;`, is lowered into the
+global rather than into a function body, and is not instrumented.
+As for `if (true)`, an arm that constant folding removes before
+instrumentation takes its counter with it.
 
 ## Combined Function and Branch Coverage
 
