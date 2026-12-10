@@ -1239,9 +1239,14 @@ static Modifiers ParseModifiers(Parser* parser, LookupMask modifierLookupMask = 
                 if (tryParseUsingSyntaxDecl<Modifier>(parser, &parsedModifier, modifierLookupMask))
                 {
                     parsedModifier->keywordName = nameToken.getName();
-                    if (!parsedModifier->loc.isValid())
+
+                    // A keyword can expand to several modifiers (`volatile` yields an
+                    // HLSL and a GLSL modifier), and every one of them that its parse
+                    // callback did not place is located at the keyword.
+                    for (auto modifier = parsedModifier; modifier; modifier = modifier->next)
                     {
-                        parsedModifier->loc = nameToken.loc;
+                        if (!modifier->loc.isValid())
+                            modifier->loc = nameToken.loc;
                     }
                     if (as<VisibilityModifier>(parsedModifier))
                     {
@@ -9550,7 +9555,6 @@ static NodeBase* parseSharedModifier(Parser* parser, void* /*userData*/)
         modifier = parser->astBuilder->create<HLSLEffectSharedModifier>();
     }
     modifier->keywordName = getName(parser, "shared");
-    modifier->loc = parser->tokenReader.peekLoc();
     return modifier;
 }
 
@@ -9560,12 +9564,10 @@ static NodeBase* parseVolatileModifier(Parser* parser, void* /*userData*/)
 
     auto hlslMod = parser->astBuilder->create<HLSLVolatileModifier>();
     hlslMod->keywordName = getName(parser, "volatile");
-    hlslMod->loc = parser->tokenReader.peekLoc();
     listBuilder.add(hlslMod);
 
     auto glslMod = parser->astBuilder->create<GLSLVolatileModifier>();
     glslMod->keywordName = getName(parser, "volatile");
-    glslMod->loc = parser->tokenReader.peekLoc();
     listBuilder.add(glslMod);
 
     return listBuilder.getFirst();
@@ -9577,7 +9579,6 @@ static NodeBase* parseCoherentModifier(Parser* parser, void* /*userData*/)
 
     auto glslMod = parser->astBuilder->create<GloballyCoherentModifier>();
     glslMod->keywordName = getName(parser, "coherent");
-    glslMod->loc = parser->tokenReader.peekLoc();
     listBuilder.add(glslMod);
 
     return listBuilder.getFirst();
@@ -9589,7 +9590,6 @@ static NodeBase* parseRestrictModifier(Parser* parser, void* /*userData*/)
 
     auto glslMod = parser->astBuilder->create<GLSLRestrictModifier>();
     glslMod->keywordName = getName(parser, "restrict");
-    glslMod->loc = parser->tokenReader.peekLoc();
     listBuilder.add(glslMod);
 
     return listBuilder.getFirst();
@@ -9601,7 +9601,6 @@ static NodeBase* parseReadonlyModifier(Parser* parser, void* /*userData*/)
 
     auto glslMod = parser->astBuilder->create<GLSLReadOnlyModifier>();
     glslMod->keywordName = getName(parser, "readonly");
-    glslMod->loc = parser->tokenReader.peekLoc();
     listBuilder.add(glslMod);
 
     return listBuilder.getFirst();
@@ -9613,7 +9612,6 @@ static NodeBase* parseWriteonlyModifier(Parser* parser, void* /*userData*/)
 
     auto glslMod = parser->astBuilder->create<GLSLWriteOnlyModifier>();
     glslMod->keywordName = getName(parser, "writeonly");
-    glslMod->loc = parser->tokenReader.peekLoc();
     listBuilder.add(glslMod);
 
     return listBuilder.getFirst();
