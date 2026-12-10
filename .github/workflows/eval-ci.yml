@@ -79,16 +79,17 @@ jobs:
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
         run: |
           export SLANG_DISABLE_AVX512=1
-          n=$(grep -oE 'slang-[0-9]+' <<<"$HEAD_REF" | head -1 | cut -d- -f2)
+          # The task id is slang-<issue> or slang-scope-<issue>, as the bank names it.
+          n=$(grep -oE 'slang-(scope-)?[0-9]+' <<<"$HEAD_REF" | head -1)
           if [[ -z "$n" ]]; then echo "no task id in branch '$HEAD_REF'; nothing to check"; exit 0; fi
           git fetch -q --depth 1 origin master
           rm -rf /tmp/eval && mkdir -p /tmp/eval
           git archive FETCH_HEAD .eval | tar -x -C /tmp/eval
-          task=/tmp/eval/.eval/fixer/slang-$n
-          if [[ ! -d "$task" ]]; then echo "::error::no reference material for slang-$n under .eval on master"; exit 1; fi
-          cp -R "$task/reference/." .
+          task=/tmp/eval/.eval/fixer/$n
+          if [[ ! -d "$task" ]]; then echo "::error::no reference material for $n under .eval on master"; exit 1; fi
+          if [[ -d "$task/reference" ]]; then cp -R "$task/reference/." .; fi
           mapfile -t files < <(grep -v '^\s*$' "$task/files.txt")
-          if [[ ${#files[@]} -eq 0 ]]; then echo "::warning::every reference test of slang-$n needs a GPU; nothing runnable here"; exit 0; fi
+          if [[ ${#files[@]} -eq 0 ]]; then echo "::warning::$n has no reference test that runs without a GPU"; exit 0; fi
           printf 'reference test: %s\n' "${files[@]}"
           ./build/Release/bin/slang-test -v -api cpu+llvm "${files[@]}" > reference-tests.log 2>&1 || true
           pass=0; fail=0
@@ -97,7 +98,7 @@ jobs:
             q=$(grep -c "^FAILED test: '$f" reference-tests.log || true)
             if [[ "$q" -eq 0 && "$p" -gt 0 ]]; then pass=$((pass+1)); echo "PASS $f"; else fail=$((fail+1)); echo "FAIL $f (passed=$p failed=$q)"; fi
           done
-          echo "reference tests for slang-$n: $pass passed, $fail failed of ${#files[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "reference tests for $n: $pass passed, $fail failed of ${#files[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
           if [[ "$fail" -gt 0 ]]; then grep -E "^(FAILED|passed|ignored) test:" reference-tests.log | head -40; exit 1; fi
 
       - name: Run the CPU test suite
