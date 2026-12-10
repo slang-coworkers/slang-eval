@@ -80,6 +80,13 @@ extension NewStruct
     {
         return value;
     }
+
+    // The case aliases of an unscoped enum are members of the extension.
+    [UnscopedEnum]
+    enum ExtensionFlags
+    {
+        ExtensionFlag,
+    }
 }
 
 struct GenericBox<T>
@@ -176,6 +183,10 @@ void main()
 //V2025:      ^^^^^^^^^^ use of deprecated declaration
 //V2025:      ^^^^^^^^^^ ownMessage has been deprecated since language version '2025': Read NewStruct.value directly.
 
+    var w = NewStruct.ExtensionFlag;
+//V2025:              ^^^^^^^^^^^^^ use of deprecated declaration
+//V2025:              ^^^^^^^^^^^^^ ExtensionFlag has been deprecated since language version '2025': Use NewStruct.value.
+
     var g : GenericBox<int> = { 1 };
     int h = g.oldGet();
 //V2025:      ^^^^^^ use of deprecated declaration
@@ -253,6 +264,10 @@ void main()
     int u = e.ownMessage();
 //V2026:      ^^^^^^^^^^ use of removed declaration
 //V2026:      ^^^^^^^^^^ ownMessage has been removed since language version '2026': Use NewStruct.value.
+
+    var w = NewStruct.ExtensionFlag;
+//V2026:              ^^^^^^^^^^^^^ use of removed declaration
+//V2026:              ^^^^^^^^^^^^^ ExtensionFlag has been removed since language version '2026': Use NewStruct.value.
 
     var g : GenericBox<int> = { 1 };
     int h = g.oldGet();
