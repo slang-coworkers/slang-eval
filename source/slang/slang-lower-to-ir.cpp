@@ -977,6 +977,12 @@ LoweredValInfo emitCallToDeclRef(
         case kIROp_GetOffsetPtr:
             SLANG_ASSERT(argCount == 2);
             return LoweredValInfo::simple(builder->emitGetOffsetPtr(args[0], args[1]));
+        case kIROp_CastToVoid:
+            // `(void)expr` evaluates `expr` only for its side effects, and those are already
+            // lowered into `args[0]`. The cast computes nothing, so its result is the one IR
+            // spelling of a `void` value, which every pass and backend already understands.
+            SLANG_ASSERT(argCount == 1);
+            return LoweredValInfo::simple(builder->getVoidValue());
         default:
             return LoweredValInfo::simple(
                 builder->emitIntrinsicInst(type, intrinsicOp, argCount, args));
