@@ -295,6 +295,8 @@ enum Channel
 }
 ```
 
+An implicit value that does not fit in the underlying type wraps around the way a cast to that type does, and the compiler reports a warning on the enum case. For example, in `enum Level : uint8_t { Max = 255, Next }`, `Next` overflows `uint8_t` and wraps to 0. Every implicit value after an overflow also overflows, until the next explicit value.
+
 ### Opaque Types
 
 The Slang core module defines a large number of _opaque_ types which provide access to objects that are allocated via GPU APIs.
