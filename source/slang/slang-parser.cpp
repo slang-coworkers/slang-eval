@@ -9750,16 +9750,20 @@ static NodeBase* parseSharedModifier(Parser* parser, void* /*userData*/)
 
 static NodeBase* parseVolatileModifier(Parser* parser, void* /*userData*/)
 {
+    // The syntax-decl dispatcher has already consumed the keyword, so the keyword is the token
+    // before the cursor; `peekLoc()` would locate the token that follows it.
+    SourceLoc keywordLoc = parser->tokenReader.m_cursor[-1].loc;
+
     ModifierListBuilder listBuilder;
 
     auto hlslMod = parser->astBuilder->create<HLSLVolatileModifier>();
     hlslMod->keywordName = getName(parser, "volatile");
-    hlslMod->loc = parser->tokenReader.peekLoc();
+    hlslMod->loc = keywordLoc;
     listBuilder.add(hlslMod);
 
     auto glslMod = parser->astBuilder->create<GLSLVolatileModifier>();
     glslMod->keywordName = getName(parser, "volatile");
-    glslMod->loc = parser->tokenReader.peekLoc();
+    glslMod->loc = keywordLoc;
     listBuilder.add(glslMod);
 
     return listBuilder.getFirst();
