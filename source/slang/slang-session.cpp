@@ -1185,6 +1185,16 @@ void Linkage::loadParsedModule(
             {
                 loadedModule->setIRModule(
                     generateIRForTranslationUnit(getASTBuilder(), translationUnit));
+
+                // IR lowering runs validations that report language errors too, such as a
+                // missing return in Slang 202c. A module that fails them is dropped from the maps
+                // like one that fails semantic checking, so that a later load reports the error
+                // again instead of returning the failed module.
+                if (sink->getErrorCount() != errorCountAfter)
+                {
+                    mapPathToLoadedModule.remove(mostUniqueIdentity);
+                    mapNameToLoadedModules.remove(name);
+                }
             }
         }
     }
