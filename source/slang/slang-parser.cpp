@@ -5978,7 +5978,13 @@ static Decl* parseEnumDecl(Parser* parser)
     {
         decl->nameAndLoc.name = generateName(parser);
         decl->nameAndLoc.loc = decl->loc;
-        isUnscoped = true;
+
+        // The enumerators of an anonymous enum can only be named unqualified,
+        // so it is unscoped, which contradicts an explicit `class`.
+        if (isEnumClass)
+            parser->sink->diagnose(Diagnostics::AnonymousScopedEnum{.location = classToken.loc});
+        else
+            isUnscoped = true;
     }
     else
     {

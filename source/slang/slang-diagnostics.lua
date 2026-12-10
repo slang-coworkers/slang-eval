@@ -2843,6 +2843,13 @@ err(
 )
 
 err(
+    "anonymous-scoped-enum",
+    32001,
+    "anonymous enum cannot be declared with 'enum class'",
+    span { loc = "location", message = "an anonymous enum is unscoped, but 'class' declares a scoped enum" }
+)
+
+err(
     "unexpected-enum-tag-expr",
     32003,
     "unexpected enum tag expression",
