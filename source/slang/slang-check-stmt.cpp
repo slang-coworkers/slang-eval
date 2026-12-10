@@ -424,12 +424,12 @@ void SemanticsStmtVisitor::visitSwitchStmt(SwitchStmt* stmt)
 
 void SemanticsStmtVisitor::visitCaseStmt(CaseStmt* stmt)
 {
+    // The parser reports a `case` that is not directly in a `switch` body, so a
+    // `case` with no enclosing `switch` is already an error and has no condition
+    // type to be checked against.
     auto switchStmt = FindOuterStmt<SwitchStmt>();
     if (!switchStmt)
-    {
-        getSink()->diagnose(Diagnostics::CaseOutsideSwitch{.stmt = stmt});
         return;
-    }
 
     // Check that the type for the `case` is consistent with the type for the `switch`.
     auto expr = CheckExpr(stmt->expr);
@@ -443,14 +443,11 @@ void SemanticsStmtVisitor::visitCaseStmt(CaseStmt* stmt)
     stmt->expr = expr;
     stmt->exprVal = exprVal;
 
-    if (switchStmt)
-    {
-        // We stash the ID of the target statement in the `case`
-        // statement so that they can be correlated later, during
-        // code generation.
-        //
-        stmt->targetOuterStmtID = switchStmt->uniqueID;
-    }
+    // We stash the ID of the target statement in the `case`
+    // statement so that they can be correlated later, during
+    // code generation.
+    //
+    stmt->targetOuterStmtID = switchStmt->uniqueID;
 }
 
 void SemanticsStmtVisitor::visitTargetSwitchStmt(TargetSwitchStmt* stmt)
@@ -529,19 +526,17 @@ void SemanticsStmtVisitor::visitIntrinsicAsmStmt(IntrinsicAsmStmt* stmt)
 
 void SemanticsStmtVisitor::visitDefaultStmt(DefaultStmt* stmt)
 {
+    // The parser reports a `default` that is not directly in a `switch` body, so a
+    // `default` with no enclosing `switch` is already an error.
     auto switchStmt = FindOuterStmt<SwitchStmt>();
     if (!switchStmt)
-    {
-        getSink()->diagnose(Diagnostics::DefaultOutsideSwitch{.stmt = stmt});
-    }
-    else
-    {
-        // We stash the ID of the target statement in the `case`
-        // statement so that they can be correlated later, during
-        // code generation.
-        //
-        stmt->targetOuterStmtID = switchStmt->uniqueID;
-    }
+        return;
+
+    // We stash the ID of the target statement in the `case`
+    // statement so that they can be correlated later, during
+    // code generation.
+    //
+    stmt->targetOuterStmtID = switchStmt->uniqueID;
 }
 
 void SemanticsStmtVisitor::visitIfStmt(IfStmt* stmt)

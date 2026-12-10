@@ -207,7 +207,7 @@ public:
     ClassDecl* ParseClass();
     Decl* ParseGLSLInterfaceBlock();
     Stmt* ParseStatement(Stmt* parentStmt = nullptr);
-    Stmt* parseBlockStatement();
+    Stmt* parseBlockStatement(Stmt* parentStmt = nullptr);
     Stmt* parseLabelStatement();
     DeclStmt* parseVarDeclrStatement(Modifiers modifiers);
     IfStmt* parseIfStatement();
@@ -6576,7 +6576,9 @@ static Stmt* ParseSwitchStmt(Parser* parser)
     parser->ReadToken(TokenType::LParent);
     stmt->condition = parser->ParseExpression();
     parser->ReadToken(TokenType::RParent);
-    stmt->body = parser->parseBlockStatement();
+    // The statements directly in the body get the `switch` as their parent, which
+    // is the only position where `ParseStatement` accepts `case` and `default`.
+    stmt->body = parser->parseBlockStatement(stmt);
     return stmt;
 }
 
@@ -6956,9 +6958,22 @@ Stmt* Parser::ParseStatement(Stmt* parentStmt)
     else if (LookAheadToken("__intrinsic_asm"))
         statement = parseIntrinsicAsmStmt(this);
     else if (LookAheadToken("case"))
+    {
+        // A `case` or `default` label is allowed only as a statement directly in the
+        // body of a `switch`, whose parse passes the `switch` as `parentStmt`. The
+        // checking and IR lowering of a `switch` find its labels among those
+        // statements, so a label nested in a block, `if` or loop would escape the
+        // duplicate-label checks or reach lowering as a stray label.
         statement = ParseCaseStmt(this);
+        if (!as<SwitchStmt>(parentStmt))
+            sink->diagnose(Diagnostics::CaseOutsideSwitch{.stmt = statement});
+    }
     else if (LookAheadToken("default"))
+    {
         statement = ParseDefaultStmt(this);
+        if (!as<SwitchStmt>(parentStmt))
+            sink->diagnose(Diagnostics::DefaultOutsideSwitch{.stmt = statement});
+    }
     else if (LookAheadToken("__GPU_FOREACH"))
         statement = ParseGpuForeachStmt(this);
     else if (LookAheadToken(TokenType::Dollar))
@@ -7126,7 +7141,9 @@ bool lookAheadTokenAfterModifiers(Parser* parser, const char* token)
     return false;
 }
 
-Stmt* Parser::parseBlockStatement()
+/// Parse a `{ ... }` block statement. Each statement directly in the block is parsed
+/// with `parentStmt` as its parent statement; statements nested deeper are not.
+Stmt* Parser::parseBlockStatement(Stmt* parentStmt)
 {
     if (!beginMatch(this, MatchedTokenType::CurlyBraces))
     {
@@ -7201,7 +7218,7 @@ Stmt* Parser::parseBlockStatement()
             continue;
         }
 
-        auto stmt = ParseStatement();
+        auto stmt = ParseStatement(parentStmt);
 
         if (stmt)
             addStmt(stmt);

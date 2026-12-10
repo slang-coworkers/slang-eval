@@ -4015,15 +4015,15 @@ standalone_note(
 err(
     "case-outside-switch",
     39999,
-    "'case' not allowed outside of a 'switch' statement",
-    span { loc = "stmt:Stmt", message = "'case' not allowed outside of a 'switch' statement" }
+    "'case' not allowed outside of a 'switch' statement's direct body",
+    span { loc = "stmt:Stmt", message = "'case' not allowed outside of a 'switch' statement's direct body" }
 )
 
 err(
     "default-outside-switch",
     39999,
-    "'default' not allowed outside of a 'switch' statement",
-    span { loc = "stmt:Stmt", message = "'default' not allowed outside of a 'switch' statement" }
+    "'default' not allowed outside of a 'switch' statement's direct body",
+    span { loc = "stmt:Stmt", message = "'default' not allowed outside of a 'switch' statement's direct body" }
 )
 
 err(
