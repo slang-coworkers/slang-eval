@@ -171,7 +171,13 @@ struct Lexer
 
 
 // Helper routines for extracting values from tokens
+
+// Returns the value of a string literal token with its escape sequences decoded.
+// A malformed escape sequence is diagnosed to `sink`.
 String getStringLiteralTokenValue(Token const& token, DiagnosticSink* sink);
+
+// Returns the text between the quotes of a quote-form `#include` path token without
+// decoding its escape sequences, so that `\` can be a path separator.
 String getFileNameTokenValue(Token const& token);
 
 // Note about integer literal values. This is the underlying storage type, but
