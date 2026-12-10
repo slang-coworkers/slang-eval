@@ -376,7 +376,8 @@ static bool isUsageAttributeApplicable(
 ///
 /// The usage attributes of `decl` are those on `decl` itself and those on the `extension`
 /// whose direct member `decl` is. An applicable attribute on `decl` takes precedence over one
-/// on the extension.
+/// on the extension. The usage attributes of an `UnscopedEnumCaseAliasDecl` are those of its
+/// case and then those of the case's enum.
 template<typename T>
 static T* findApplicableUsageAttribute(Decl* decl, SlangLanguageVersion languageVersion)
 {
@@ -389,6 +390,19 @@ static T* findApplicableUsageAttribute(Decl* decl, SlangLanguageVersion language
         }
         return nullptr;
     };
+
+    // Lookup of a bare case name of an unscoped enum, such as `Apple` for `Fruit.Apple`, finds
+    // the alias that the parser places beside the enum. The alias carries no attributes of its
+    // own, and the bare name stands for both the case and the enum, so we read the attributes
+    // of both. Treating them as one use lets a removal of either one take precedence over a
+    // deprecation of the other.
+    if (auto enumCaseAlias = as<UnscopedEnumCaseAliasDecl>(decl))
+    {
+        auto enumCase = enumCaseAlias->enumCase;
+        if (auto attr = findApplicableAttributeOn(enumCase))
+            return attr;
+        return findApplicableAttributeOn(enumCase->parentDecl);
+    }
 
     if (auto attr = findApplicableAttributeOn(decl))
         return attr;
