@@ -367,12 +367,16 @@ void SemanticsVisitor::diagnoseDeprecatedAndRemovedDeclRefUsage(
     // however that doesn't appear to be a simple change.
     //
     // What we do instead is see if there's already been a declRef
-    // constructed for this expression and rest assured that it's already
-    // had a diagnostic emitted.
+    // to the same declaration constructed for this expression and rest
+    // assured that it's already had a diagnostic emitted. The declaration
+    // must match: in a constructor call such as `int4(a, b)` the callee
+    // expression refers to the type, while the declaration being diagnosed
+    // is the constructor that overload resolution selected.
     auto originalAppExpr = as<AppExprBase>(originalExpr);
     auto originalAppFunDecl =
         originalAppExpr ? as<DeclRefExpr>(originalAppExpr->functionExpr) : nullptr;
-    if (originalAppFunDecl && originalAppFunDecl->declRef)
+    if (originalAppFunDecl && originalAppFunDecl->declRef &&
+        originalAppFunDecl->declRef.getDecl() == declRef.getDecl())
     {
         return;
     }
