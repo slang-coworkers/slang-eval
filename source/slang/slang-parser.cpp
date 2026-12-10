@@ -6947,12 +6947,13 @@ static bool peekTypeName(Parser* parser)
     return isTypeName(parser, name);
 }
 
-Stmt* parseCompileTimeForStmt(Parser* parser)
+/// Parse the rest of a compile-time `$for` statement whose `$` token is at `dollarLoc`.
+Stmt* parseCompileTimeForStmt(Parser* parser, SourceLoc dollarLoc)
 {
     ScopeDecl* scopeDecl = parser->astBuilder->create<ScopeDecl>();
     CompileTimeForStmt* stmt = parser->astBuilder->create<CompileTimeForStmt>();
+    stmt->loc = dollarLoc;
     stmt->scopeDecl = scopeDecl;
-
 
     parser->ReadToken("for");
     parser->ReadToken(TokenType::LParent);
@@ -6995,10 +6996,10 @@ Stmt* parseCompileTimeForStmt(Parser* parser)
 
 Stmt* parseCompileTimeStmt(Parser* parser)
 {
-    parser->ReadToken(TokenType::Dollar);
+    SourceLoc dollarLoc = parser->ReadToken(TokenType::Dollar).loc;
     if (parser->LookAheadToken("for"))
     {
-        return parseCompileTimeForStmt(parser);
+        return parseCompileTimeForStmt(parser, dollarLoc);
     }
     else
     {
