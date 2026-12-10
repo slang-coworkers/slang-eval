@@ -130,35 +130,51 @@ static void diagnoseIfNeeded(slang::IBlob* diagnostics, const char* label)
     {
         fprintf(
             stderr,
-            "coverageCpuRuntimeDispatch %s diagnostics:\n%s\n",
+            "coverage CPU runtime %s diagnostics:\n%s\n",
             label,
             (const char*)diagnostics->getBufferPointer());
     }
 }
 
-// Compile the test shader with coverage tracing at the requested counter
-// width, execute one 4-thread group in-process with a host-bound counter
-// buffer, and validate both the kernel's output values and the exact
-// per-line coverage counts.
-static void runCoverageCpuRuntimeTest(slang::IGlobalSession* globalSession, int counterByteWidth)
+// The host's view of one instrumented dispatch: the coverage metadata the
+// compiler reported, the counter buffer contents the kernel wrote, and the
+// kernel's per-thread output values. `metadata` owns `coverage`.
+struct CoverageDispatch
+{
+    ComPtr<slang::IMetadata> metadata;
+    slang::ICoverageTracingMetadata* coverage = nullptr;
+    int counterByteWidth = 0;
+    List<uint8_t> counterBytes;
+    uint32_t outputValues[kThreadCount] = {};
+
+    uint64_t getCounter(uint32_t index) const
+    {
+        return readCounter(counterBytes.getBuffer(), counterByteWidth, index);
+    }
+};
+
+// Compile `source` for `SLANG_SHADER_HOST_CALLABLE` with the given coverage
+// options, bind a zero-initialized counter buffer through the synthetic
+// resource metadata the way a direct CPU host would, and execute one
+// 4-thread group in-process. The metadata must report counters
+// `expectedCounterByteWidth` bytes wide.
+static void compileAndDispatch(
+    slang::IGlobalSession* globalSession,
+    const char* source,
+    const slang::CompilerOptionEntry* options,
+    uint32_t optionCount,
+    int expectedCounterByteWidth,
+    CoverageDispatch& outDispatch)
 {
     slang::TargetDesc targetDesc = {};
     targetDesc.format = SLANG_SHADER_HOST_CALLABLE;
     targetDesc.profile = globalSession->findProfile("sm_5_0");
 
-    slang::CompilerOptionEntry coverageOptions[2] = {};
-    coverageOptions[0].name = slang::CompilerOptionName::TraceCoverage;
-    coverageOptions[0].value.kind = slang::CompilerOptionValueKind::Int;
-    coverageOptions[0].value.intValue0 = 1;
-    coverageOptions[1].name = slang::CompilerOptionName::TraceCoverageCounterByteWidth;
-    coverageOptions[1].value.kind = slang::CompilerOptionValueKind::Int;
-    coverageOptions[1].value.intValue0 = counterByteWidth;
-
     slang::SessionDesc sessionDesc = {};
     sessionDesc.targetCount = 1;
     sessionDesc.targets = &targetDesc;
-    sessionDesc.compilerOptionEntries = coverageOptions;
-    sessionDesc.compilerOptionEntryCount = SLANG_COUNT_OF(coverageOptions);
+    sessionDesc.compilerOptionEntries = options;
+    sessionDesc.compilerOptionEntryCount = optionCount;
 
     ComPtr<slang::ISession> session;
     SLANG_CHECK_ABORT(globalSession->createSession(sessionDesc, session.writeRef()) == SLANG_OK);
@@ -167,7 +183,7 @@ static void runCoverageCpuRuntimeTest(slang::IGlobalSession* globalSession, int 
     auto module = session->loadModuleFromSourceString(
         "coverageCpuRuntime",
         "coverageCpuRuntime.slang",
-        kShaderSource,
+        source,
         diagnostics.writeRef());
     diagnoseIfNeeded(diagnostics, "loadModule");
     SLANG_CHECK_ABORT(module != nullptr);
@@ -200,14 +216,18 @@ static void runCoverageCpuRuntimeTest(slang::IGlobalSession* globalSession, int 
     // Discover the hidden coverage buffer through the synthetic-resource
     // metadata contract, exactly the way a direct CPU host would.
     diagnostics.setNull();
-    ComPtr<slang::IMetadata> metadata;
     SLANG_CHECK_ABORT(
-        linked->getEntryPointMetadata(0, 0, metadata.writeRef(), diagnostics.writeRef()) ==
-        SLANG_OK);
+        linked->getEntryPointMetadata(
+            0,
+            0,
+            outDispatch.metadata.writeRef(),
+            diagnostics.writeRef()) == SLANG_OK);
+    auto metadata = outDispatch.metadata.get();
 
     auto coverage = (slang::ICoverageTracingMetadata*)metadata->castAs(
         slang::ICoverageTracingMetadata::getTypeGuid());
     SLANG_CHECK_ABORT(coverage != nullptr);
+    outDispatch.coverage = coverage;
     auto syntheticResources = (slang::ISyntheticResourceMetadata*)metadata->castAs(
         slang::ISyntheticResourceMetadata::getTypeGuid());
     SLANG_CHECK_ABORT(syntheticResources != nullptr);
@@ -230,22 +250,23 @@ static void runCoverageCpuRuntimeTest(slang::IGlobalSession* globalSession, int 
 
     // A real host discovers the counter element width from the metadata
     // rather than trusting what it asked for, so exercise that path: read
-    // `CoverageBufferInfo::elementByteWidth`, check it matches the requested
-    // width, and size the counter storage from the reported value.
+    // `CoverageBufferInfo::elementByteWidth`, check it matches the expected
+    // width, and size the counter storage from the reported value. The check
+    // aborts before dispatch, because a kernel writing wider counters than
+    // the storage holds would write out of bounds.
     slang::CoverageBufferInfo bufferInfo;
     SLANG_CHECK_ABORT(coverage->getBufferInfo(&bufferInfo) == SLANG_OK);
-    SLANG_CHECK_ABORT(bufferInfo.elementByteWidth == uint32_t(counterByteWidth));
-    const int reportedCounterByteWidth = int(bufferInfo.elementByteWidth);
+    SLANG_CHECK_ABORT(bufferInfo.elementByteWidth == uint32_t(expectedCounterByteWidth));
+    outDispatch.counterByteWidth = int(bufferInfo.elementByteWidth);
 
     // The kernel executes in-process, so host and kernel agree on pointer
     // width and the buffer view can be patched in directly.
-    uint32_t outputValues[kThreadCount] = {};
     CpuStructuredBufferView outputView;
-    outputView.data = outputValues;
+    outputView.data = outDispatch.outputValues;
     outputView.count = kThreadCount;
 
-    List<uint8_t> counterBytes;
-    counterBytes.setCount(Index(counterCount) * reportedCounterByteWidth);
+    List<uint8_t>& counterBytes = outDispatch.counterBytes;
+    counterBytes.setCount(Index(counterCount) * outDispatch.counterByteWidth);
     memset(counterBytes.getBuffer(), 0, counterBytes.getCount());
     CpuStructuredBufferView coverageView;
     coverageView.data = counterBytes.getBuffer();
@@ -270,6 +291,33 @@ static void runCoverageCpuRuntimeTest(slang::IGlobalSession* globalSession, int 
     varyingInput.endGroupID.y = 1;
     varyingInput.endGroupID.z = 1;
     computeFunc(&varyingInput, nullptr, globalParams.getBuffer());
+}
+
+// Compile the test shader with coverage tracing at the requested counter
+// width, execute one 4-thread group in-process with a host-bound counter
+// buffer, and validate both the kernel's output values and the exact
+// per-line coverage counts.
+static void runCoverageCpuRuntimeTest(slang::IGlobalSession* globalSession, int counterByteWidth)
+{
+    slang::CompilerOptionEntry coverageOptions[2] = {};
+    coverageOptions[0].name = slang::CompilerOptionName::TraceCoverage;
+    coverageOptions[0].value.kind = slang::CompilerOptionValueKind::Int;
+    coverageOptions[0].value.intValue0 = 1;
+    coverageOptions[1].name = slang::CompilerOptionName::TraceCoverageCounterByteWidth;
+    coverageOptions[1].value.kind = slang::CompilerOptionValueKind::Int;
+    coverageOptions[1].value.intValue0 = counterByteWidth;
+
+    CoverageDispatch dispatch;
+    compileAndDispatch(
+        globalSession,
+        kShaderSource,
+        coverageOptions,
+        SLANG_COUNT_OF(coverageOptions),
+        counterByteWidth,
+        dispatch);
+    auto coverage = dispatch.coverage;
+    const uint32_t counterCount = coverage->getCounterCount();
+    const uint32_t* outputValues = dispatch.outputValues;
 
     // The instrumented kernel must still compute correct results:
     // outputBuffer[t] = t + (0 + 1 + 2).
@@ -310,25 +358,25 @@ static void runCoverageCpuRuntimeTest(slang::IGlobalSession* globalSession, int 
                 continue;
             SLANG_CHECK_ABORT(entry.counterIndex < counterCount);
             ++entriesOnLine;
-            totalCount +=
-                readCounter(counterBytes.getBuffer(), reportedCounterByteWidth, entry.counterIndex);
+            totalCount += dispatch.getCounter(entry.counterIndex);
         }
         SLANG_CHECK(entriesOnLine == 1);
         SLANG_CHECK(totalCount == expected.expectedCount);
     }
 }
 
-} // anonymous namespace
-
-SLANG_UNIT_TEST(coverageCpuRuntimeDispatch)
+// Create a private global session whose C++ downstream compiler is pinned
+// for the host-callable transition, or ignore the calling test when the
+// machine has none.
+//
+// Coverage instrumentation is gated off for the LLVM-emitted CPU path
+// (`isCoverageInstrumentationTargetSupported`), and `slang-llvm` availability
+// varies per machine, so these tests require a real downstream C++ compiler.
+static void createCppHostCallableGlobalSession(ComPtr<slang::IGlobalSession>& outGlobalSession)
 {
-    // Coverage instrumentation is gated off for the LLVM-emitted CPU path
-    // (`isCoverageInstrumentationTargetSupported`), and `slang-llvm` availability
-    // varies per machine, so this test requires a real downstream C++ compiler
-    // and pins it for the host-callable transition on a private global session.
-    ComPtr<slang::IGlobalSession> globalSession;
     SLANG_CHECK_ABORT(
-        slang_createGlobalSession(SLANG_API_VERSION, globalSession.writeRef()) == SLANG_OK);
+        slang_createGlobalSession(SLANG_API_VERSION, outGlobalSession.writeRef()) == SLANG_OK);
+    auto globalSession = outGlobalSession.get();
 
     const SlangPassThrough cppCompilers[] = {
         SLANG_PASS_THROUGH_VISUAL_STUDIO,
@@ -353,6 +401,14 @@ SLANG_UNIT_TEST(coverageCpuRuntimeDispatch)
         SLANG_CPP_SOURCE,
         SLANG_SHADER_HOST_CALLABLE,
         cppCompiler);
+}
+
+} // anonymous namespace
+
+SLANG_UNIT_TEST(coverageCpuRuntimeDispatch)
+{
+    ComPtr<slang::IGlobalSession> globalSession;
+    createCppHostCallableGlobalSession(globalSession);
 
     // Default 64-bit counters exercise `_slang_atomic_add_u64` at runtime;
     // the opt-down width exercises `_slang_atomic_add_u32`.
