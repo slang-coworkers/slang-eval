@@ -65,4 +65,8 @@ void main(uint3 threadId : SV_DispatchThreadID)
 //CHECK:     ^^^^^^^^^^^^^^^^^^^^^^ use of deprecated declaration
 //CHECK:     ^^^^^^^^^^^^^^^^^^^^^^ RemovedStructSince2027 has been deprecated: This struct is deprecated
 
+    var s5 : DeprecatedStructSince2026;
+//CHECK:     ^^^^^^^^^^^^^^^^^^^^^^^^^ use of deprecated declaration
+//CHECK:     ^^^^^^^^^^^^^^^^^^^^^^^^^ DeprecatedStructSince2026 has been deprecated since language version '2026': This struct is deprecated
+
 }

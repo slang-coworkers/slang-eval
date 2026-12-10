@@ -29,7 +29,13 @@ public struct RemovedStructSince2024
 {
 }
 
+[DeprecatedSince(2026, "This struct is deprecated")]
+public struct DeprecatedStructSince2026
+{
+}
+
 void checkAccess()
 {
     var s1 : RemovedStructSince2026NoDeprecation;
+    var s2 : DeprecatedStructSince2026;
 }

@@ -381,6 +381,17 @@ class LetDecl : public VarDecl
     FIDDLE(...)
 };
 
+// The `static const` alias of a case of a non-generic unscoped enum, which lets code refer
+// to the case by its unqualified name. Its initializer refers to the case.
+FIDDLE()
+class UnscopedEnumCaseAliasDecl : public LetDecl
+{
+    FIDDLE(...)
+
+    // The enum case that this alias stands for; never null.
+    FIDDLE() EnumCaseDecl* enumCase = nullptr;
+};
+
 // An `AggTypeDeclBase` captures the shared functionality
 // between true aggregate type declarations and extension
 // declarations:

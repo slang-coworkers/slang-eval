@@ -6091,7 +6091,8 @@ static void CompleteDecl(
             {
                 for (auto enumCase : enumDecl->getMembersOfType<EnumCaseDecl>())
                 {
-                    auto staticConstDecl = parser->astBuilder->create<LetDecl>();
+                    auto staticConstDecl = parser->astBuilder->create<UnscopedEnumCaseAliasDecl>();
+                    staticConstDecl->enumCase = enumCase;
                     staticConstDecl->nameAndLoc = enumCase->nameAndLoc;
                     addModifier(staticConstDecl, parser->astBuilder->create<HLSLStaticModifier>());
                     addModifier(staticConstDecl, parser->astBuilder->create<ConstModifier>());
@@ -6779,8 +6780,12 @@ Decl* Parser::ParseGLSLInterfaceBlock()
 static EnumCaseDecl* parseEnumCaseDecl(Parser* parser)
 {
     EnumCaseDecl* decl = parser->astBuilder->create<EnumCaseDecl>();
-    parser->FillPosition(decl);
 
+    Modifier** modifierLink = &decl->modifiers.first;
+    while (parser->LookAheadToken(TokenType::LBracket))
+        ParseSquareBracketAttributes(parser, &modifierLink);
+
+    parser->FillPosition(decl);
     decl->nameAndLoc = expectIdentifier(parser);
 
     if (AdvanceIf(parser, TokenType::OpAssign))

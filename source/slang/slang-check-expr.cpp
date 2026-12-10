@@ -356,6 +356,63 @@ ContainerDecl* isStaticScopeDecl(Decl* decl)
     return nullptr;
 }
 
+/// Return whether an unversioned `[deprecated]` attribute applies in a module with
+/// `languageVersion`, which it does in every language version.
+static bool isUsageAttributeApplicable(DeprecatedAttribute*, SlangLanguageVersion)
+{
+    return true;
+}
+
+/// Return whether `attr` applies in a module with `languageVersion`, which it does from
+/// the attribute's own language version on.
+static bool isUsageAttributeApplicable(
+    LanguageVersionUsageAttribute* attr,
+    SlangLanguageVersion languageVersion)
+{
+    return languageVersion >= attr->sinceVersion;
+}
+
+/// Collect into `outDecls` the declarations whose usage attributes apply to a use of `decl`,
+/// most specific first. A use applies the attributes of what it names, and also of a
+/// container that the use cannot name. Consider this example:
+///
+///     [RemovedSince(2026, "Use Thing.value instead.")]
+///     extension Thing { int getValue() { return value; } }
+///
+/// An extension cannot be referenced by name, so a call `thing.getValue()` in a 2026 module
+/// reports the removal of the extension that declares `getValue`. Likewise, an unqualified
+/// use of an unscoped enum case finds the alias that the parser declares for the case, and
+/// names neither the case nor its enum.
+static void collectDeclsWithUsageAttributes(Decl* decl, ShortList<Decl*, 2>& outDecls)
+{
+    if (auto alias = as<UnscopedEnumCaseAliasDecl>(decl))
+    {
+        outDecls.add(alias->enumCase);
+        outDecls.add(getParentDecl(alias->enumCase));
+        return;
+    }
+
+    outDecls.add(decl);
+    if (auto extensionDecl = as<ExtensionDecl>(getParentDecl(decl)))
+        outDecls.add(extensionDecl);
+}
+
+/// Return the first attribute of type `T` on `decls` that applies in a module with
+/// `languageVersion`, or null if there is none.
+template<typename T>
+static T* findApplicableUsageAttribute(
+    ShortList<Decl*, 2> const& decls,
+    SlangLanguageVersion languageVersion)
+{
+    for (auto decl : decls)
+    {
+        auto attr = decl->findModifier<T>();
+        if (attr && isUsageAttributeApplicable(attr, languageVersion))
+            return attr;
+    }
+    return nullptr;
+}
+
 void SemanticsVisitor::diagnoseDeprecatedAndRemovedDeclRefUsage(
     DeclRef<Decl> declRef,
     SourceLoc loc,
@@ -417,26 +474,43 @@ void SemanticsVisitor::diagnoseDeprecatedAndRemovedDeclRefUsage(
     // We check removal first because a removed declaration requires an error, even if it is
     // also deprecated. Diagnostics receive the declaration instead of its internal identifier
     // so `printDiagnosticArg` can use the original name of a renamed shader parameter.
-    if (auto removedSinceAttr = declRef.getDecl()->findModifier<RemovedSinceAttribute>())
+    auto decl = declRef.getDecl();
+    auto languageVersion = moduleDecl->languageVersion;
+    ShortList<Decl*, 2> declsWithUsageAttributes;
+    collectDeclsWithUsageAttributes(decl, declsWithUsageAttributes);
+    if (auto removedSinceAttr = findApplicableUsageAttribute<RemovedSinceAttribute>(
+            declsWithUsageAttributes,
+            languageVersion))
     {
-        if (moduleDecl->languageVersion >= removedSinceAttr->sinceVersion)
-        {
-            getSink()->diagnose(Diagnostics::RemovedUsage{
-                .decl = declRef.getDecl(),
-                .sinceVersion = removedSinceAttr->sinceVersion,
-                .message = removedSinceAttr->message,
-                .location = loc});
-
-            return;
-        }
+        getSink()->diagnose(Diagnostics::RemovedUsage{
+            .decl = decl,
+            .sinceVersion = removedSinceAttr->sinceVersion,
+            .message = removedSinceAttr->message,
+            .location = loc});
+        return;
     }
 
     // If the declaration has not been removed in this language version, we report deprecation
-    // as a warning. The declaration formatter supplies its user-visible name here as well.
-    if (auto deprecatedAttr = declRef.getDecl()->findModifier<DeprecatedAttribute>())
+    // as a warning. A deprecation scheduled for this language version is more specific than an
+    // unversioned one, so we report at most one warning and prefer the versioned message.
+    if (auto deprecatedSinceAttr = findApplicableUsageAttribute<DeprecatedSinceAttribute>(
+            declsWithUsageAttributes,
+            languageVersion))
+    {
+        getSink()->diagnose(Diagnostics::DeprecatedSinceUsage{
+            .decl = decl,
+            .sinceVersion = deprecatedSinceAttr->sinceVersion,
+            .message = deprecatedSinceAttr->message,
+            .location = loc});
+        return;
+    }
+
+    if (auto deprecatedAttr = findApplicableUsageAttribute<DeprecatedAttribute>(
+            declsWithUsageAttributes,
+            languageVersion))
     {
         getSink()->diagnose(Diagnostics::DeprecatedUsage{
-            .decl = declRef.getDecl(),
+            .decl = decl,
             .message = deprecatedAttr->message,
             .location = loc});
     }
