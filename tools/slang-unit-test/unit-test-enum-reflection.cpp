@@ -19,6 +19,10 @@ SLANG_UNIT_TEST(enumReflection)
         [UnscopedEnum] enum Flags {
             kFlagA = 1 << 0,
         };
+        enum Wrapping {
+            Max = 2147483647,
+            Wrapped
+        };
         Mode g_mode;
         RWStructuredBuffer<uint> g_results;
 
@@ -64,6 +68,15 @@ SLANG_UNIT_TEST(enumReflection)
     auto case2 = enumType->getFieldByIndex(2);
     case2->getDefaultValueInt(&value);
     SLANG_CHECK(strcmp(case2->getName(), "C") == 0 && value == 123 * 4 + 5);
+
+    // An implicit value that overflows the tag type is reflected as the wrapped value that the
+    // generated code holds.
+    auto wrappingEnumType = reflection->findTypeByName("Wrapping");
+    SLANG_CHECK_ABORT(wrappingEnumType != nullptr);
+    SLANG_CHECK_ABORT(wrappingEnumType->getFieldCount() == 2);
+    auto wrappedCase = wrappingEnumType->getFieldByIndex(1);
+    wrappedCase->getDefaultValueInt(&value);
+    SLANG_CHECK(strcmp(wrappedCase->getName(), "Wrapped") == 0 && value == INT32_MIN);
 
     auto unscopedEnumType = reflection->findTypeByName("Flags");
     SLANG_CHECK_ABORT(unscopedEnumType != nullptr);
