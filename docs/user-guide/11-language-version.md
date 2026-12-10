@@ -17,12 +17,12 @@ Users are advised to provide a `#language` directive as the first non-whitespace
 
 The following language versions are recognized by the compiler:
 
-Language version | Aliases         | Development status  | Remarks
----------------- | --------------- | ------------------- | --------------------------------------------
-2018             | default, legacy | Stable              | Current default, breaking changes avoided
-2025             | 202a            | Stable              | Breaking changes avoided
-2026             | 202b, latest    | Stable              | Breaking changes avoided
-202c             | next            | In development      | Development version, expect breaking changes
+| Language version | Aliases         | Development status | Remarks                                      |
+| ---------------- | --------------- | ------------------ | -------------------------------------------- |
+| 2018             | default, legacy | Stable             | Current default, breaking changes avoided    |
+| 2025             | 202a            | Stable             | Breaking changes avoided                     |
+| 2026             | 202b, latest    | Stable             | Breaking changes avoided                     |
+| 202c             | next            | In development     | Development version, expect breaking changes |
 
 If no `#language` line exists and no version is specified via compiler options, the default setting is `legacy`.
 
@@ -42,6 +42,8 @@ Slang language version 2025 brings these changes on top of the legacy language:
 - Modifier `volatile` has been deprecated in Slang. See GitHub issue
   [#10614](https://github.com/shader-slang/slang/issues/10614) for details. The modifier is still accepted
   in GLSL source code for compatibility reasons.
+- The compile-time `$for` statement has been deprecated. Use an ordinary `for` loop with the `[ForceUnroll]`
+  attribute instead.
 
 ## Slang 2026
 
@@ -87,3 +89,5 @@ Slang language version 202c brings these changes on top of Slang 2026:
   it is now a regular conversion. To maintain the previous semantics, a constructor call with no arguments can
   be used instead (e.g., `MyStruct()`). See GitHub issue
   [#12045](https://github.com/shader-slang/slang/issues/12045) for details.
+- The compile-time `$for` statement has been removed. Use an ordinary `for` loop with the `[ForceUnroll]`
+  attribute instead.
