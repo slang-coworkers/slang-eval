@@ -423,6 +423,10 @@ public:
             setDiagnosticColorMode(parentSink->getDiagnosticColorMode());
             setEnableUnicode(parentSink->getEnableUnicode());
             setEnabledWarningLevels(parentSink->getEnabledWarningLevels());
+            // A diagnostic reported here is forwarded to the parent as already
+            // formatted text, so it must be given the severity that the parent
+            // would give it, including any `-W<name>`/`-Wno-<name>` override.
+            m_severityOverrides = parentSink->m_severityOverrides;
         }
     }
     /// Default Ctor
