@@ -93,3 +93,7 @@ Slang language version 202c brings these changes on top of Slang 2026:
   [#12045](https://github.com/shader-slang/slang/issues/12045) for details.
 - Compile-time for (`$for`) has been removed from the language. Use `[ForceUnroll] for` instead. See GitHub issue
   [#13065](https://github.com/shader-slang/slang/issues/13065) for details.
+- A non-void function must return a value on every reachable path, whatever the target. A missing return is
+  error `41009` on every target, including the byte-code interpreter. Earlier language versions report
+  warning `41010` and reject the missing return only when targeting SPIR-V, GLSL or WGSL. A `discard`
+  statement does not end a path, so a non-void function that ends in `discard;` still needs a `return`.

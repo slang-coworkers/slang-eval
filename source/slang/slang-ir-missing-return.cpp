@@ -25,6 +25,13 @@ static bool doesTargetAllowMissingReturns(CodeGenTarget target)
     return true;
 }
 
+// Returns true if code written in `languageVersion` must return a value on every reachable path
+// of a non-void function, whatever the target.
+static bool doesLanguageVersionRequireReturns(SlangLanguageVersion languageVersion)
+{
+    return languageVersion >= SLANG_LANGUAGE_VERSION_202C;
+}
+
 // Calls `diagnose` on every `IRMissingReturn` terminator in `inst` and its descendants.
 template<typename F>
 static void forEachMissingReturn(IRInst* inst, const F& diagnose)
@@ -46,12 +53,31 @@ static void forEachMissingReturn(IRInst* inst, const F& diagnose)
     }
 }
 
-void checkForMissingReturnsInModule(IRModule* module, DiagnosticSink* sink)
+void checkForMissingReturnsInModule(
+    IRModule* module,
+    DiagnosticSink* sink,
+    SlangLanguageVersion languageVersion,
+    bool shouldDiagnoseWarnings)
 {
-    forEachMissingReturn(
-        module->getModuleInst(),
-        [&](IRMissingReturn* missingReturn)
-        { sink->diagnose(Diagnostics::MissingReturn{.location = missingReturn->sourceLoc}); });
+    if (doesLanguageVersionRequireReturns(languageVersion))
+    {
+        forEachMissingReturn(
+            module->getModuleInst(),
+            [&](IRMissingReturn* missingReturn)
+            {
+                sink->diagnose(Diagnostics::MissingReturnError{
+                    .reason = "in Slang 202c or later",
+                    .location = missingReturn->sourceLoc,
+                });
+            });
+    }
+    else if (shouldDiagnoseWarnings)
+    {
+        forEachMissingReturn(
+            module->getModuleInst(),
+            [&](IRMissingReturn* missingReturn)
+            { sink->diagnose(Diagnostics::MissingReturn{.location = missingReturn->sourceLoc}); });
+    }
 }
 
 void checkForMissingReturns(IRModule* module, DiagnosticSink* sink, CodeGenTarget target)

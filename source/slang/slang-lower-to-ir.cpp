@@ -16264,7 +16264,11 @@ RefPtr<IRModule> generateIRForTranslationUnit(
         // TODO: give error messages if any `undefined` or
         // instructions remain.
 
-        checkForMissingReturnsInModule(module, compileRequest->getSink());
+        checkForMissingReturnsInModule(
+            module,
+            compileRequest->getSink(),
+            translationUnit->getModuleDecl()->languageVersion,
+            true);
 
         // Check for invalid differentiable function body.
         checkAutoDiffUsages(module, compileRequest->getSink());
@@ -16280,6 +16284,16 @@ RefPtr<IRModule> generateIRForTranslationUnit(
 
         // Reading from mesh shader outputs is not allowed.
         checkForMeshOutputReads(module, compileRequest->getSink());
+    }
+    else
+    {
+        // Slang 202c and later make a missing return a language error rather than a validation,
+        // so disabling the non-essential validations does not skip it.
+        checkForMissingReturnsInModule(
+            module,
+            compileRequest->getSink(),
+            translationUnit->getModuleDecl()->languageVersion,
+            false);
     }
 
     // The "mandatory" optimization passes may make use of the
