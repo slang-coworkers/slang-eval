@@ -7532,6 +7532,31 @@ static void removeStaticLookupItems(LookupResult& lookupResult)
     }
 }
 
+// Return the type of the `this` value that a non-static member found by lookup in
+// `conformingType` is called on, or null when `conformingType` is a function that is not
+// called on a `this` value.
+//
+// For an ordinary type, that is `conformingType` itself. A function can also be a conforming
+// type, as in the autodiff conformances synthesized for a `[ForwardDerivative]` attribute.
+// Consider this example:
+//
+//      struct S
+//      {
+//          [ForwardDerivative(load_fwd)] float load(uint i);
+//          DifferentialPair<float> load_fwd(uint i);
+//      }
+//
+// The function type `S.load` conforms to `IForwardDifferentiable`, and its non-static member
+// `fwd_diff` is an alias of the method `S.load_fwd`. A call through that member is made on the
+// same `this` value of type `S` as a call to `S.load`.
+//
+static Type* getThisTypeOfNonStaticMembers(SemanticsVisitor* visitor, Type* conformingType)
+{
+    if (auto funcDeclRef = isDeclRefTypeOf<FunctionDeclBase>(conformingType))
+        return getThisArgumentType(visitor, funcDeclRef).type;
+    return conformingType;
+}
+
 // Returns true if declRef points to an interface method requirement that has a default
 // implementation.
 HasInterfaceDefaultImplModifier* hasDefaultImpl(DeclRef<Decl> declRef)
@@ -7665,9 +7690,10 @@ bool SemanticsVisitor::trySynthesizeMethodRequirementWitness(
         removeNonStaticLookupItems(baseOverloadedExpr->lookupResult2);
 
         // If no static candidates remain, check if a non-static method can satisfy
-        // this static requirement when the first parameter type matches the conforming
-        // type (i.e. the 'This' type). In that case, we can synthesize a static wrapper
-        // that calls the non-static method on the first argument.
+        // this static requirement when the first parameter type is the type of `this`
+        // for the non-static members of the conforming type (the 'This' type for an
+        // ordinary type). In that case, we can synthesize a static wrapper that calls
+        // the non-static method on the first argument.
         //
         // E.g.:
         //      interface IFoo { static int method(This val, int x); }
@@ -7676,7 +7702,13 @@ bool SemanticsVisitor::trySynthesizeMethodRequirementWitness(
         // Synthesized:
         //      static int $__syn_method(MyStruct val, int x) { return val.method(x); }
         //
-        if (!baseOverloadedExpr->lookupResult2.isValid() && synArgs.getCount() > 0)
+        // Overload resolution relies on the base expression being the `this` value that the
+        // non-static candidates expect, so a requirement such as
+        // `static int method(Packed p, int x)` is not satisfied through this path: a `Packed`
+        // cannot act as `this` for `MyStruct.method`.
+        //
+        if (!baseOverloadedExpr->lookupResult2.isValid() && synArgs.getCount() > 0 &&
+            synArgs[0]->type->equals(getThisTypeOfNonStaticMembers(this, context->conformingType)))
         {
             // Restore the full lookup result and keep only non-static items.
             baseOverloadedExpr->lookupResult2 = lookupResult;
