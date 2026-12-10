@@ -86,6 +86,23 @@ enum Color
     Scarlet,
 }
 
+// An unqualified use of an unscoped enum case names neither the case nor its enum.
+[UnscopedEnum]
+enum Shade
+{
+    Light,
+    [DeprecatedSince(2025, "Use Light instead.")]
+    Pale,
+}
+
+[UnscopedEnum]
+[DeprecatedSince(2025, "Use Shade instead.")]
+[RemovedSince(2026, "Use Shade instead.")]
+enum OldShade
+{
+    Dark,
+}
+
 #if TEST_VERSION == 2025
 
 [DeprecatedSince(-2, "Min-1")]
@@ -146,6 +163,14 @@ void useDeclarations(Thing thing)
     Color j = Color.Scarlet;
 //V2025:            ^^^^^^^ use of deprecated declaration
 //V2025:            ^^^^^^^ Scarlet has been deprecated since language version '2025': Use Color.Red instead.
+
+    Shade m = Pale;
+//V2025:      ^^^^ use of deprecated declaration
+//V2025:      ^^^^ Pale has been deprecated since language version '2025': Use Light instead.
+
+    var l = Dark;
+//V2025:    ^^^^ use of deprecated declaration
+//V2025:    ^^^^ Dark has been deprecated since language version '2025': Use Shade instead.
 }
 
 #elif TEST_VERSION == 2026
@@ -203,6 +228,14 @@ void useDeclarations(Thing thing)
     Color j = Color.Scarlet;
 //V2026:            ^^^^^^^ use of removed declaration
 //V2026:            ^^^^^^^ Scarlet has been removed since language version '2026': Use Color.Red instead.
+
+    Shade m = Pale;
+//V2026:      ^^^^ use of deprecated declaration
+//V2026:      ^^^^ Pale has been deprecated since language version '2025': Use Light instead.
+
+    var l = Dark;
+//V2026:    ^^^^ use of removed declaration
+//V2026:    ^^^^ Dark has been removed since language version '2026': Use Shade instead.
 }
 
 #else
@@ -231,6 +264,8 @@ void useDeclarations(Thing thing)
     OldEnum h;
     Color i = Color.Crimson;
     Color j = Color.Scarlet;
+    Shade m = Pale;
+    var l = Dark;
 }
 
 #endif

@@ -6091,7 +6091,8 @@ static void CompleteDecl(
             {
                 for (auto enumCase : enumDecl->getMembersOfType<EnumCaseDecl>())
                 {
-                    auto staticConstDecl = parser->astBuilder->create<LetDecl>();
+                    auto staticConstDecl = parser->astBuilder->create<UnscopedEnumCaseAliasDecl>();
+                    staticConstDecl->enumCase = enumCase;
                     staticConstDecl->nameAndLoc = enumCase->nameAndLoc;
                     addModifier(staticConstDecl, parser->astBuilder->create<HLSLStaticModifier>());
                     addModifier(staticConstDecl, parser->astBuilder->create<ConstModifier>());
