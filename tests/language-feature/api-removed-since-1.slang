@@ -73,7 +73,7 @@ typealias RemovedTypeDef = int;
 [RemovedSince(-1, "This enum is removed")]
 enum RemovedEnum
 {
-    RemovedValue, // note: enum values cannot be decorated with attributes
+    RemovedValue,
 };
 
 [numthreads(1,1,1)]
