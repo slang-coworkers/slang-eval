@@ -326,6 +326,12 @@ void SemanticsStmtVisitor::visitCompileTimeForStmt(CompileTimeForStmt* stmt)
 {
     WithOuterStmt subContext(this, stmt);
 
+    // Even after reporting removal, check the body to report its own errors too.
+    if (isSlang202cOrLater(this))
+        getSink()->diagnose(Diagnostics::RemovedCompileTimeFor{.stmt = stmt});
+    else if (isSlang2025OrLater(this))
+        getSink()->diagnose(Diagnostics::DeprecatedCompileTimeFor{.stmt = stmt});
+
     stmt->varDecl->type.type = m_astBuilder->getIntType();
     addModifier(stmt->varDecl, m_astBuilder->create<ConstModifier>());
     stmt->varDecl->setCheckState(DeclCheckState::DefinitionChecked);

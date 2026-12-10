@@ -349,6 +349,11 @@ static bool isAssociatedTypeDecl(Decl* decl)
     return false;
 }
 
+bool isSlang2025OrLater(SemanticsVisitor* visitor)
+{
+    return visitor->getShared()->getLanguageVersion() >= SLANG_LANGUAGE_VERSION_2025;
+}
+
 bool isSlang2026OrLater(SemanticsVisitor* visitor)
 {
     return visitor->getShared()->getLanguageVersion() >= SLANG_LANGUAGE_VERSION_2026;
