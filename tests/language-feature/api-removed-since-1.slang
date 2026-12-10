@@ -73,7 +73,14 @@ typealias RemovedTypeDef = int;
 [RemovedSince(-1, "This enum is removed")]
 enum RemovedEnum
 {
-    RemovedValue, // note: enum values cannot be decorated with attributes
+    RemovedValue,
+};
+
+enum EnumWithRemovedValue
+{
+    KeptValue,
+    [RemovedSince(-1, "This enum value is removed")]
+    RemovedValue,
 };
 
 [numthreads(1,1,1)]
@@ -120,5 +127,9 @@ void main(uint3 threadId : SV_DispatchThreadID)
     var ev = RemovedEnum.RemovedValue;
 //CHECK:     ^^^^^^^^^^^ use of removed declaration
 //CHECK:     ^^^^^^^^^^^ RemovedEnum has been removed since language version '-1': This enum is removed
+
+    var rv = EnumWithRemovedValue.RemovedValue;
+//CHECK:                          ^^^^^^^^^^^^ use of removed declaration
+//CHECK:                          ^^^^^^^^^^^^ RemovedValue has been removed since language version '-1': This enum value is removed
 
 }
