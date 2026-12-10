@@ -2127,6 +2127,15 @@ class SinceLanguageVersionAttribute : public Attribute
     FIDDLE() String message;
 };
 
+/// A `[DeprecatedSince(languageVersion, "message")]` attribute indicates that the
+/// target is deprecated starting from the specified language version.
+///
+FIDDLE()
+class DeprecatedSinceAttribute : public SinceLanguageVersionAttribute
+{
+    FIDDLE(...)
+};
+
 /// A `[RemovedSince(languageVersion, "message")]` attribute indicates that the
 /// target has been removed starting from the specified language version.
 ///

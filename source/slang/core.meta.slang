@@ -5001,9 +5001,29 @@ attribute_syntax [noinline] : NoInlineAttribute;
 /// Mark a declaration as deprecated.
 /// @param message The diagnostic message to show when the declaration is used.
 ///
-/// @see `[RemovedSince]`.
+/// @see `[DeprecatedSince]`, `[RemovedSince]`.
 __attributeTarget(DeclBase)
 attribute_syntax [deprecated(message: String)] : DeprecatedAttribute;
+
+/// Mark a declaration as deprecated starting from the specified language version.
+///
+/// @param languageVersion  The first version from which the declaration is considered deprecated.
+/// @param message The diagnostic message to show when the declaration is used.
+///
+/// A warning is triggered when a declaration tagged with
+/// `[DeprecatedSince]` is referenced by a module that is compiled with
+/// language version `languageVersion` or higher. Modules compiled with
+/// an earlier language version can use the declaration without a diagnostic.
+/// When the warning is triggered, a possible `[deprecated]` attribute
+/// decoration for the same declaration is ignored.
+///
+/// As with `[RemovedSince]`, `languageVersion` need not match a version
+/// that is supported by `slangc`, and value `-1` marks the declaration as
+/// deprecated in all language versions.
+///
+/// @see `[deprecated]`, `[RemovedSince]`.
+__attributeTarget(DeclBase)
+attribute_syntax [DeprecatedSince(languageVersion: int, message: String)] : DeprecatedSinceAttribute;
 
 /// Mark a declaration as removed starting from the specified language version.
 ///
@@ -5015,8 +5035,9 @@ attribute_syntax [deprecated(message: String)] : DeprecatedAttribute;
 /// An error is triggered when a declaration tagged with
 /// `[RemovedSince]` is referenced by a module that is compiled with
 /// language version `languageVersion` or higher.
-/// When an error is triggered due to removal, a possible
-/// `[deprecated]` attribute decoration for the same declaration is ignored.
+/// When an error is triggered due to removal, possible
+/// `[DeprecatedSince]` and `[deprecated]` attribute decorations for the
+/// same declaration are ignored.
 ///
 /// It is not required that `languageVersion` match a version
 /// that is supported by `slangc`. This allows removal
@@ -5024,9 +5045,10 @@ attribute_syntax [deprecated(message: String)] : DeprecatedAttribute;
 /// marks the declaration as removed from all language versions.
 ///
 /// When a declaration is slated for removal, it is recommended to
-/// also tag it with the `[deprecated]` attribute.
+/// also tag it with the `[DeprecatedSince]` attribute for an earlier
+/// language version, so that uses are warned about before they become errors.
 ///
-/// @see `[deprecated]`.
+/// @see `[DeprecatedSince]`, `[deprecated]`.
 __attributeTarget(DeclBase)
 attribute_syntax [RemovedSince(languageVersion: int, message: String)] : RemovedSinceAttribute;
 
