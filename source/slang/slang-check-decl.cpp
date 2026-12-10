@@ -560,6 +560,27 @@ struct SemanticsDeclModifiersVisitor : public SemanticsDeclVisitorBase,
         }
     }
 
+    void visitEnumDecl(EnumDecl* decl)
+    {
+        visitDecl(decl);
+
+        // `enum class` declares a scoped enum and `[UnscopedEnum]` an unscoped
+        // one. The parser adds an implicit `UnscopedEnumAttribute` only to a plain
+        // `enum`, so an attribute found on an `enum class` was written by the user.
+        // A plain `enum` may carry both that implicit attribute and an explicit
+        // one, which is why this pairing is not a `getModifierConflictGroupKind`
+        // group.
+        if (auto enumClassModifier = decl->findModifier<EnumClassModifier>())
+        {
+            if (auto unscopedEnumAttr = decl->findModifier<UnscopedEnumAttribute>())
+            {
+                getSink()->diagnose(Diagnostics::DuplicateModifier{
+                    .existingModifier = enumClassModifier,
+                    .modifier = unscopedEnumAttr});
+            }
+        }
+    }
+
     void visitDecl(Decl* decl)
     {
         validateDeclNesting(this, decl);

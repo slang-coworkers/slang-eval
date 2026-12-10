@@ -1,7 +1,7 @@
 //TEST(compute):COMPARE_COMPUTE(filecheck-buffer=CHECK): -shaderobj
 
 [UnscopedEnum]
-enum class Fruit
+enum Fruit
 {
     Orange, Apple
 }
