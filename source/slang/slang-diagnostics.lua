@@ -3257,10 +3257,10 @@ err(
 )
 
 err(
-    "removed-since-bad-version",
+    "since-language-version-out-of-range",
     31209,
-    "'RemovedSince' argument 'version' is outside allowed range",
-    span { loc = "location", message = "valid range: [~minVersion:Int, ~maxVersion:Int]" }
+    "'~attrName:Name' argument 'version' is outside allowed range",
+    span { loc = "attr:Modifier", message = "valid range: [~minVersion:Int, ~maxVersion:Int]" }
 )
 
 -- 3121x - Derivative group requirements
