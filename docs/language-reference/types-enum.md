@@ -69,6 +69,10 @@ to add member functions, constructors, interface conformances, and similar featu
 >   modifier list explicitly declares an unscoped enumeration.
 > - An anonymous enumeration is unscoped.
 >
+> An enumeration declared using **`'enum class'`** cannot be unscoped: combining it with
+> [\[UnscopedEnum\]](../../../core-module-reference/attributes/unscopedenum-08.html) or omitting
+> *`enum-identifier`* is an error.
+>
 > However, please note that unscoped enumerations are subject to deprecation and removal, and should therefore
 > be avoided in new Slang programs. See GitHub issue
 > [#11175](https://github.com/shader-slang/slang/issues/11175) for details.
