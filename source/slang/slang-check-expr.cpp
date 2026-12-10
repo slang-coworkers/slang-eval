@@ -374,10 +374,10 @@ static bool isUsageAttributeApplicable(
 /// Find a usage attribute of type `T` that applies to a use of `decl` from a module with
 /// language version `languageVersion`, or null if there is none.
 ///
-/// The usage attributes of `decl` are those on `decl` itself and those on the `extension`
-/// whose direct member `decl` is. An applicable attribute on `decl` takes precedence over one
-/// on the extension. The usage attributes of an `UnscopedEnumCaseAliasDecl` are those of its
-/// case and then those of the case's enum.
+/// The usage attributes of `decl` are its own attributes and then those on the `extension`
+/// whose direct member `decl` is; an applicable attribute of `decl` takes precedence over one
+/// on the extension. The own attributes of an `UnscopedEnumCaseAliasDecl` are those of its case
+/// and then those of the case's enum.
 template<typename T>
 static T* findApplicableUsageAttribute(Decl* decl, SlangLanguageVersion languageVersion)
 {
@@ -401,11 +401,13 @@ static T* findApplicableUsageAttribute(Decl* decl, SlangLanguageVersion language
         auto enumCase = enumCaseAlias->enumCase;
         if (auto attr = findApplicableAttributeOn(enumCase))
             return attr;
-        return findApplicableAttributeOn(enumCase->parentDecl);
+        if (auto attr = findApplicableAttributeOn(enumCase->parentDecl))
+            return attr;
     }
-
-    if (auto attr = findApplicableAttributeOn(decl))
+    else if (auto attr = findApplicableAttributeOn(decl))
+    {
         return attr;
+    }
 
     // Consider this example:
     //
@@ -415,7 +417,9 @@ static T* findApplicableUsageAttribute(Decl* decl, SlangLanguageVersion language
     // Code never refers to an extension by name, so the attributes on the extension can only
     // take effect at the uses of its members, such as `s.getValue()`. We look at the direct
     // parent only: for a generic member `T get<T>()`, the extension is the parent of the
-    // `GenericDecl`, and the generic parameter `T` is not a member of the extension.
+    // `GenericDecl`, and the generic parameter `T` is not a member of the extension. The parser
+    // places the case aliases of an unscoped enum in the container of the enum, so for an enum
+    // declared in an extension, the aliases are members of that extension as well.
     if (auto extensionDecl = as<ExtensionDecl>(decl->parentDecl))
         return findApplicableAttributeOn(extensionDecl);
 
