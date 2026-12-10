@@ -47,6 +47,7 @@ jobs:
           ninja --version
 
       - name: Configure and build Release
+        id: build
         run: |
           cmake --preset default --fresh
           cmake --build --preset release > build.log 2>&1 || { tail -200 build.log; exit 1; }
@@ -67,6 +68,27 @@ jobs:
           ./build/Release/bin/slang-test -api cpu+llvm -expected-failure-list tests/expected-failure-github.txt \
             -expected-failure-list tests/expected-failure-no-gpu.txt -expected-failure-list tests/expected-failure-linux.txt \
             -skip-reference-image-generation "${changed[@]}"
+
+      - name: Record the reference tests' diagnostics for the relaxed score
+        # A fix written without the maintainers' pull request cannot know their diagnostic codes
+        # and wording, which the strict reference check needs. This step prints, for each
+        # reference diagnostic test, the lines and severities of the errors and warnings this
+        # build gives; the relaxed score compares them with the task's fixed control outside CI.
+        # It never fails the job, so the eval-ci verdict stays the strict one.
+        continue-on-error: true
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          n=$(grep -oE 'slang-(scope-)?[0-9]+' <<<"$HEAD_REF" | head -1)
+          [[ -n "$n" ]] || exit 0
+          git fetch -q --depth 1 origin master
+          rm -rf /tmp/eval-relaxed && mkdir -p /tmp/eval-relaxed
+          git archive FETCH_HEAD .eval | tar -x -C /tmp/eval-relaxed
+          task=/tmp/eval-relaxed/.eval/fixer/$n
+          [[ -d "$task/reference" ]] || exit 0
+          cp -R "$task/reference/." .
+          mapfile -t files < <(grep -v '^\s*$' "$task/files.txt")
+          python3 /tmp/eval-relaxed/.eval/relax_facts.py ./build/Release/bin/slangc "${files[@]}"
 
       - name: Run the task's reference tests
         # The real signal: the regression tests the maintainers' own fix shipped with.
@@ -102,6 +124,9 @@ jobs:
           if [[ "$fail" -gt 0 ]]; then grep -E "^(FAILED|passed|ignored) test:" reference-tests.log | head -40; exit 1; fi
 
       - name: Run the CPU test suite
+        # Runs even when the reference tests fail, so the relaxed score can tell a fix whose only
+        # failures are diagnostic wording from one that breaks other tests.
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           export SLANG_DISABLE_AVX512=1
           ./build/Release/bin/slang-test -api cpu+llvm -use-test-server -server-count 4 \
