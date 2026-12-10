@@ -5,7 +5,7 @@
 // This test verifies that [DeprecatedSince] warns only when the module is compiled
 // with the given language version or later, on each kind of declaration it can mark,
 // and that an applicable [RemovedSince] overrides it. The legacy run reports only
-// the unversioned [deprecated] attribute.
+// the unversioned [deprecated] attribute and [DeprecatedSince(-1, ...)].
 
 [DeprecatedSince(2025, "This will be removed in Slang 2026. Use newFunction() instead.")]
 [RemovedSince(2026, "Use newFunction() instead.")]
@@ -19,6 +19,12 @@ typealias OldAlias = int;
 
 [DeprecatedSince(2025, "Use NewStruct instead.")]
 struct OldStruct
+{
+    int value;
+}
+
+[DeprecatedSince(-1, "Deprecated in all language versions.")]
+struct AlwaysDeprecatedStruct
 {
     int value;
 }
@@ -82,6 +88,15 @@ enum Color
 
 #if TEST_VERSION == 2025
 
+[DeprecatedSince(-2, "Min-1")]
+/*V2025:
+ ^^^^^^^^^^^^^^^ 'DeprecatedSince' argument 'version' is outside allowed range
+ ^^^^^^^^^^^^^^^ valid range: [-1, 9999]
+*/
+struct DeprecatedStructSinceMinMinus1
+{
+}
+
 void useDeclarations(Thing thing)
 {
     int a = oldFunction();
@@ -101,6 +116,12 @@ void useDeclarations(Thing thing)
 */
 
     FutureDeprecatedStruct d;
+
+    AlwaysDeprecatedStruct k;
+/*V2025:
+    ^^^^^^^^^^^^^^^^^^^^^^ use of deprecated declaration
+    ^^^^^^^^^^^^^^^^^^^^^^ AlwaysDeprecatedStruct has been deprecated since language version '-1': Deprecated in all language versions.
+*/
 
     DoublyDeprecatedStruct e;
 /*V2025:
@@ -149,6 +170,12 @@ void useDeclarations(Thing thing)
 
     FutureDeprecatedStruct d;
 
+    AlwaysDeprecatedStruct k;
+/*V2026:
+    ^^^^^^^^^^^^^^^^^^^^^^ use of deprecated declaration
+    ^^^^^^^^^^^^^^^^^^^^^^ AlwaysDeprecatedStruct has been deprecated since language version '-1': Deprecated in all language versions.
+*/
+
     DoublyDeprecatedStruct e;
 /*V2026:
     ^^^^^^^^^^^^^^^^^^^^^^ use of deprecated declaration
@@ -186,6 +213,12 @@ void useDeclarations(Thing thing)
     OldAlias b;
     OldStruct c;
     FutureDeprecatedStruct d;
+
+    AlwaysDeprecatedStruct k;
+/*LEGACY:
+    ^^^^^^^^^^^^^^^^^^^^^^ use of deprecated declaration
+    ^^^^^^^^^^^^^^^^^^^^^^ AlwaysDeprecatedStruct has been deprecated since language version '-1': Deprecated in all language versions.
+*/
 
     DoublyDeprecatedStruct e;
 /*LEGACY:

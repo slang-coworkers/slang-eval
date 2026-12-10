@@ -2133,6 +2133,15 @@ class RemovedSinceAttribute : public LanguageVersionUsageAttribute
     FIDDLE(...)
 };
 
+/// A `[DeprecatedSince(languageVersion, "message")]` attribute indicates that the
+/// target is deprecated starting from the specified language version.
+///
+FIDDLE()
+class DeprecatedSinceAttribute : public LanguageVersionUsageAttribute
+{
+    FIDDLE(...)
+};
+
 FIDDLE()
 class NonCopyableTypeAttribute : public Attribute
 {
