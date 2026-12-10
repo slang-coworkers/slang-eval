@@ -2743,6 +2743,20 @@ err(
     span { loc = "decl:Decl", message = "static const variable '~decl' must have an initializer" }
 )
 
+warning(
+    "deprecated-volatile-modifier",
+    31226,
+    "'volatile' is deprecated",
+    span { loc = "location", message = "the 'volatile' modifier is deprecated and will be removed in Slang 2026; use 'Atomic<T>' or memory barriers instead." }
+)
+
+err(
+    "removed-volatile-modifier",
+    31227,
+    "'volatile' is not supported",
+    span { loc = "location", message = "the 'volatile' modifier is not supported in Slang 2026 and later; use 'Atomic<T>' or memory barriers instead." }
+)
+
 -- Enums (320xx)
 
 err(

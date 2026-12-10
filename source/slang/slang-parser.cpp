@@ -9754,6 +9754,27 @@ static NodeBase* parseVolatileModifier(Parser* parser, void* /*userData*/)
     // before the cursor; `peekLoc()` would locate the token that follows it.
     SourceLoc keywordLoc = parser->tokenReader.m_cursor[-1].loc;
 
+    // GLSL defines `volatile` as a memory qualifier that the GLSL and SPIR-V back ends
+    // implement, so GLSL input keeps it. Slang gives `volatile` no defined semantics, and
+    // atomics and memory barriers cover its uses, so we deprecate it in Slang 2025 and
+    // remove it in Slang 2026; legacy code keeps compiling without a diagnostic. A term parsed
+    // outside of any module (such as a type name passed to the reflection API) has no language
+    // version and gets no diagnostic.
+    auto currentModule = parser->getCurrentModuleDecl();
+    if (!parser->options.allowGLSLInput && currentModule)
+    {
+        if (currentModule->languageVersion >= SLANG_LANGUAGE_VERSION_2026)
+        {
+            parser->sink->diagnose(Diagnostics::RemovedVolatileModifier{.location = keywordLoc});
+        }
+        else if (currentModule->languageVersion >= SLANG_LANGUAGE_VERSION_2025)
+        {
+            parser->sink->diagnose(Diagnostics::DeprecatedVolatileModifier{.location = keywordLoc});
+        }
+    }
+
+    // After a removal error we still build the modifiers, so that the rest of the
+    // declaration parses and checks as it would have otherwise.
     ModifierListBuilder listBuilder;
 
     auto hlslMod = parser->astBuilder->create<HLSLVolatileModifier>();
