@@ -4279,6 +4279,13 @@ IRInst* IRBuilder::emitCast(IRType* type, IRInst* value, bool fallbackToBuiltinC
         SLANG_UNREACHABLE("cast from void type");
     }
 
+    if (toStyle == TypeCastStyle::Void)
+    {
+        // A cast to `void` discards `value` and computes nothing, so its result is the
+        // canonical `void` value rather than an instruction that a backend would have to emit.
+        return getVoidValue();
+    }
+
     if (toStyle == TypeCastStyle::Unknown || fromStyle == TypeCastStyle::Unknown)
     {
         if (fallbackToBuiltinCast)
@@ -4306,43 +4313,34 @@ IRInst* IRBuilder::emitCast(IRType* type, IRInst* value, bool fallbackToBuiltinC
         }
     };
 
-    static const OpSeq opMap[5][6] = {
-        /*      To:      Int, Float, Bool, Ptr, Enum, Void */
+    static const OpSeq opMap[5][5] = {
+        /*      To:      Int, Float, Bool, Ptr, Enum */
         /* From Int   */ {
             kIROp_IntCast,
             kIROp_CastIntToFloat,
             kIROp_IntCast,
             kIROp_CastIntToPtr,
-            kIROp_CastIntToEnum,
-            kIROp_CastToVoid},
+            kIROp_CastIntToEnum},
         /* From Float */
         {kIROp_CastFloatToInt,
          kIROp_FloatCast,
          {kIROp_Neq},
          {kIROp_CastFloatToInt, kIROp_CastIntToPtr},
-         {kIROp_CastFloatToInt, kIROp_CastIntToEnum},
-         kIROp_CastToVoid},
+         {kIROp_CastFloatToInt, kIROp_CastIntToEnum}},
         /* From Bool  */
-        {kIROp_IntCast,
-         kIROp_CastIntToFloat,
-         kIROp_Nop,
-         kIROp_CastIntToPtr,
-         kIROp_CastIntToEnum,
-         kIROp_CastToVoid},
+        {kIROp_IntCast, kIROp_CastIntToFloat, kIROp_Nop, kIROp_CastIntToPtr, kIROp_CastIntToEnum},
         /* From Ptr   */
         {kIROp_CastPtrToInt,
          {kIROp_CastPtrToInt, kIROp_CastIntToFloat},
          kIROp_CastPtrToBool,
          kIROp_BitCast,
-         {kIROp_CastPtrToInt, kIROp_CastIntToEnum},
-         kIROp_CastToVoid},
+         {kIROp_CastPtrToInt, kIROp_CastIntToEnum}},
         /* From Enum   */
         {kIROp_CastEnumToInt,
          {kIROp_CastEnumToInt, kIROp_CastIntToFloat},
          {kIROp_CastEnumToInt, kIROp_IntCast},
          {kIROp_CastEnumToInt, kIROp_CastIntToPtr},
-         kIROp_EnumCast,
-         kIROp_CastToVoid},
+         kIROp_EnumCast},
     };
 
     auto op = opMap[(int)fromStyle][(int)toStyle];
