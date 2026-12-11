@@ -138,7 +138,7 @@ Reading a half-typed read-only texture (e.g. `Texture2D<half4>`) is not supporte
 
 RWTexture types are converted into CUsurfObject type.
 
-In regular CUDA it is not possible to do a format conversion on an access to a CUsurfObject. Slang does add support for hardware write conversions where they are available. To enable the feature it is necessary to attribute your RWTexture with `format`. For example
+In regular CUDA it is not possible to do a format conversion on an access to a CUsurfObject. Slang does add support for hardware write conversions where they are available: on `RWTexture1D`, `RWTexture2D`, `RWTexture3D`, `RWTexture1DArray` and `RWTexture2DArray`, using the PTX `sust.p` instruction. To enable the feature it is necessary to attribute your RWTexture with `format`. For example
 
 ```
 [format("rg16f")]
