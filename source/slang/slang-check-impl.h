@@ -462,6 +462,11 @@ struct OverloadCandidate
     Index argMismatchArgIndex = -1;
     Type* argMismatchExpectedType = nullptr;
     Type* argMismatchActualType = nullptr;
+
+    // True if this candidate is an instance member operator found on the type of an operator
+    // expression's first operand. That operand binds the implicit `this`, and the remaining
+    // operands are the explicit arguments: `a + b` calls `a.operator+(b)`.
+    bool bindsFirstOperandToThis = false;
 };
 
 struct ResolvedOperatorOverload
@@ -3954,6 +3959,8 @@ public:
     void AddOverloadCandidates(LookupResult const& result, OverloadResolveContext& context);
 
     void AddOverloadCandidates(Expr* funcExpr, OverloadResolveContext& context);
+
+    void addMemberOperatorOverloadCandidates(OperatorExpr* expr, OverloadResolveContext& context);
 
     String getCallSignatureString(OverloadResolveContext& context);
 
