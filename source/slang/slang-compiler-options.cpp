@@ -1,5 +1,7 @@
 #include "slang-compiler-options.h"
 
+#include "core/slang-string-escape-util.h"
+#include "core/slang-type-text-util.h"
 #include "core/slang-writer.h"
 #include "slang-compiler.h"
 
@@ -41,19 +43,65 @@ void CompilerOptionSet::load(uint32_t count, const slang::CompilerOptionEntry* e
     }
 }
 
+/// Append the `slangc` spelling of an option whose stored values are its command-line operands,
+/// as the option table spells it: a flag by name when it is set, an operand from a value category
+/// by its value name (as in `-line-directive-mode glsl`), and any other operand as it is. Nothing
+/// is written for an option without a command-line spelling.
+static void _writeTableDrivenOptionArgs(
+    CommandOptions& commandOptions,
+    CompilerOptionName name,
+    const List<CompilerOptionValue>& values,
+    StringBuilder& sb)
+{
+    const Index optionIndex = commandOptions.findOptionByUserValue(CommandOptions::UserValue(name));
+    if (optionIndex < 0)
+        return;
+    const auto& optionInfo = commandOptions.getOptionAt(optionIndex);
+    const auto optionName = commandOptions.getFirstNameForOption(optionIndex);
+
+    if (optionInfo.usage.getLength() == 0)
+    {
+        if (values.getCount() && values[0].kind == CompilerOptionValueKind::Int &&
+            values[0].intValue != 0)
+            sb << " " << optionName;
+        return;
+    }
+
+    List<Index> valueCategories;
+    commandOptions.findCategoryIndicesFromUsage(optionInfo.usage, valueCategories);
+    const bool isPrefix = (optionInfo.flags & CommandOptions::Flag::IsPrefix) != 0;
+    for (const auto& value : values)
+    {
+        sb << " " << optionName;
+        if (!isPrefix)
+            sb << " ";
+        if (value.kind == CompilerOptionValueKind::String)
+        {
+            StringEscapeUtil::appendMaybeQuoted(
+                StringEscapeUtil::getHandler(StringEscapeUtil::Style::Space),
+                value.stringValue.getUnownedSlice(),
+                sb);
+            continue;
+        }
+        const Index valueIndex = valueCategories.getCount() == 1
+                                     ? commandOptions.findValueByUserValue(
+                                           valueCategories[0],
+                                           CommandOptions::UserValue(value.intValue))
+                                     : -1;
+        if (valueIndex >= 0)
+            sb << commandOptions.getFirstNameForOption(valueIndex);
+        else
+            sb << value.intValue;
+    }
+}
+
 void CompilerOptionSet::writeCommandLineArgs(Session* globalSession, StringBuilder& sb)
 {
     for (auto& option : options)
     {
-        auto optionInfoIndex = globalSession->m_commandOptions.findOptionByUserValue(
-            CommandOptions::UserValue(option.key));
-        if (optionInfoIndex == -1)
-            continue;
-        auto optionInfo = globalSession->m_commandOptions.getOptionAt(optionInfoIndex);
-        auto nameCommaIndex = optionInfo.names.indexOf(',');
-        if (nameCommaIndex == -1)
-            nameCommaIndex = optionInfo.names.getLength();
-        auto name = optionInfo.names.head(nameCommaIndex);
+        // Options whose stored values are their command-line operands are spelled from the option
+        // table. The cases below are the options stored in another form, and the options that
+        // are not written.
         switch (option.key)
         {
         case CompilerOptionName::Capability:
@@ -69,7 +117,7 @@ void CompilerOptionSet::writeCommandLineArgs(Session* globalSession, StringBuild
                         subBuilder << v.stringValue;
                 }
                 if (subBuilder.getLength())
-                    sb << " " << optionInfo.names << " " << subBuilder.produceString();
+                    sb << " -capability " << subBuilder.produceString();
                 break;
             }
         case CompilerOptionName::Include:
@@ -114,35 +162,28 @@ void CompilerOptionSet::writeCommandLineArgs(Session* globalSession, StringBuild
                 sb << " " << shift << " " << set;
             }
             break;
-        case CompilerOptionName::VulkanBindShiftAll: // intValue0: set; intValue1: shift
+        case CompilerOptionName::VulkanBindShiftAll: // intValue0: kind; intValue1: shift
             for (auto v : option.value)
             {
-                sb << " -fvk-all-shift " << v.intValue2 << " " << v.intValue;
+                sb << " -fvk-"
+                   << NameValueUtil::findName(HLSLToVulkanLayoutOptions::getKindInfos(), v.intValue)
+                   << "-shift " << v.intValue2 << " all";
             }
             break;
         case CompilerOptionName::VulkanBindGlobals: // intValue0: index; intValue1: set
             for (auto v : option.value)
             {
-                sb << " " << name << v.intValue << " " << v.intValue2;
+                sb << " -fvk-bind-globals " << v.intValue << " " << v.intValue2;
             }
             break;
         case CompilerOptionName::TraceCoverageBinding: // intValue0: index; intValue1: space
             for (auto v : option.value)
             {
-                sb << " " << name << " " << v.intValue << " " << v.intValue2;
+                sb << " -trace-coverage-binding " << v.intValue << " " << v.intValue2;
             }
             break;
-        case CompilerOptionName::TraceCoverageReservedSpace: // intValue0: space
-            for (auto v : option.value)
-            {
-                sb << " " << name << " " << v.intValue;
-            }
-            break;
-        case CompilerOptionName::Optimization:
-            for (auto v : option.value)
-            {
-                sb << " -O" << v.intValue;
-            }
+        case CompilerOptionName::TraceCoverageCounterByteWidth: // intValue0: bytes; CLI: bits
+            sb << " -trace-coverage-counter-width " << option.value[0].intValue * 8;
             break;
         case CompilerOptionName::DownstreamArgs:
             for (auto v : option.value)
@@ -151,29 +192,77 @@ void CompilerOptionSet::writeCommandLineArgs(Session* globalSession, StringBuild
                 StringUtil::split(v.stringValue2.getUnownedSlice(), '\n', lines);
                 for (auto l : lines)
                 {
-                    sb << " -x" << v.stringValue << " " << l.trim();
+                    sb << " -X" << v.stringValue << " " << l.trim();
                 }
             }
             break;
+        case CompilerOptionName::DebugInformation:
+            sb << " -g" << option.value[0].intValue;
+            break;
+        case CompilerOptionName::DebugInformationFormat:
+            sb << " -g"
+               << TypeTextUtil::getDebugInfoFormatName(
+                      (SlangDebugInfoFormat)option.value[0].intValue);
+            break;
+        case CompilerOptionName::Profile:
+            if (auto profile = Profile(Profile::RawVal(option.value[0].intValue));
+                profile != Profile::Unknown)
+                sb << " -profile " << profile.getName();
+            break;
+        case CompilerOptionName::WarningLevel:
+            for (auto v : option.value)
+            {
+                if (v.intValue == SLANG_WARNING_LEVEL_ALL)
+                    sb << " -Wall";
+                else if (v.intValue == SLANG_WARNING_LEVEL_EXTRA)
+                    sb << " -Wextra";
+                else if (v.intValue == SLANG_WARNING_LEVEL_PEDANTIC)
+                    sb << " -Wpedantic";
+            }
+            break;
+        case CompilerOptionName::DiagnosticColor:
+            if (option.value[0].intValue == SLANG_DIAGNOSTIC_COLOR_ALWAYS)
+                sb << " -diagnostic-color always";
+            else if (option.value[0].intValue == SLANG_DIAGNOSTIC_COLOR_NEVER)
+                sb << " -diagnostic-color never";
+            else if (option.value[0].intValue == SLANG_DIAGNOSTIC_COLOR_AUTO)
+                sb << " -diagnostic-color auto";
+            break;
+        case CompilerOptionName::EmitSpirvMethod:
+            if (option.value[0].intValue == SLANG_EMIT_SPIRV_DIRECTLY)
+                sb << " -emit-spirv-directly";
+            else if (option.value[0].intValue == SLANG_EMIT_SPIRV_VIA_GLSL)
+                sb << " -emit-spirv-via-glsl";
+            break;
+        case CompilerOptionName::EmitCPUMethod:
+            if (option.value[0].intValue == SLANG_EMIT_CPU_VIA_LLVM)
+                sb << " -emit-cpu-via-llvm";
+            else if (option.value[0].intValue == SLANG_EMIT_CPU_VIA_CPP)
+                sb << " -emit-cpu-via-cpp";
+            break;
         case CompilerOptionName::EmitSpirvDirectly:
-        case CompilerOptionName::GLSLForceScalarLayout:
-        case CompilerOptionName::ForceDXLayout:
-        case CompilerOptionName::ForceCLayout:
-        case CompilerOptionName::MatrixLayoutRow:
-        case CompilerOptionName::MatrixLayoutColumn:
-        case CompilerOptionName::VulkanInvertY:
-        case CompilerOptionName::VulkanUseDxPositionW:
-        case CompilerOptionName::VulkanUseEntryPointName:
-        case CompilerOptionName::VulkanUseGLLayout:
-        case CompilerOptionName::VulkanEmitReflection:
-        case CompilerOptionName::EnableEffectAnnotations:
-        case CompilerOptionName::DefaultImageFormatUnknown:
-        case CompilerOptionName::DisableDynamicDispatch:
-        case CompilerOptionName::DisableSpecialization:
-        case CompilerOptionName::DumpIntermediates:
-        case CompilerOptionName::SkipSPIRVValidation:
-            if (option.value.getCount() && option.value[0].intValue != 0)
-                sb << " " << name;
+        case CompilerOptionName::EmitSpirvViaGLSL:
+        case CompilerOptionName::EmitCPUViaCPP:
+        case CompilerOptionName::EmitCPUViaLLVM:
+            // `EmitSpirvMethod` and `EmitCPUMethod` hold the effective choice of these flags.
+            break;
+        case CompilerOptionName::Target:
+            // The caller knows the format of the code it emits, so it records the target itself.
+            break;
+        case CompilerOptionName::CoverageManifestOutput:
+        case CompilerOptionName::DumpRepro:
+        case CompilerOptionName::SeparateDebugInfoOutput:
+        case CompilerOptionName::EmitReflectionJSON:
+        case CompilerOptionName::DumpIntermediatePrefix:
+            // Output destinations do not describe the compilation, and writing them would make
+            // the output depend on where it is written.
+            break;
+        default:
+            _writeTableDrivenOptionArgs(
+                globalSession->m_commandOptions,
+                option.key,
+                option.value,
+                sb);
             break;
         }
     }

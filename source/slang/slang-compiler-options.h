@@ -95,6 +95,8 @@ struct CompilerOptionSet
 
     static bool allowDuplicate(CompilerOptionName name);
 
+    /// Append a canonical command-line spelling of the options in this set to `sb`, each option
+    /// preceded by a space. The target and output destinations are not written.
     void writeCommandLineArgs(Session* globalSession, StringBuilder& sb);
 
     OrderedDictionary<CompilerOptionName, List<CompilerOptionValue>> options;

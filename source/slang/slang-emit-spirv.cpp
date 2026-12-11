@@ -4065,7 +4065,7 @@ struct SPIRVEmitContext : public SourceEmitterBase, public SPIRVEmitSharedContex
     String getDebugInfoCommandLineArgumentForEntryPoint(IREntryPointDecoration* entryPointDecor)
     {
         StringBuilder sb;
-        sb << "-target spirv ";
+        sb << "-target spirv";
         m_targetProgram->getOptionSet().writeCommandLineArgs(
             m_targetProgram->getTargetReq()->getSession(),
             sb);
@@ -4074,7 +4074,6 @@ struct SPIRVEmitContext : public SourceEmitterBase, public SPIRVEmitSharedContex
         {
             sb << " -entry " << entryPointName->getStringSlice();
         }
-        sb << " -g2";
         return sb.produceString();
     }
 
