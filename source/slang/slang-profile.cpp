@@ -222,6 +222,20 @@ bool isRaytracingStage(Stage inStage)
     }
 }
 
+bool isThreadGroupStage(Stage stage)
+{
+    switch (stage)
+    {
+    case Stage::Compute:
+    case Stage::Mesh:
+    case Stage::Amplification:
+    case Stage::Node:
+        return true;
+    default:
+        return false;
+    }
+}
+
 const char* getStageName(Stage stage)
 {
     switch (stage)

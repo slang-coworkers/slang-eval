@@ -59,6 +59,11 @@ enum class Stage : SlangStageIntegral
 
 bool isRaytracingStage(Stage inStage);
 
+/// Return true if entry points of `stage` run as thread groups and so have a thread group
+/// size: compute, mesh, amplification and node. An entry point gives the size with
+/// `[numthreads]` or GLSL `local_size_*`; a thread-launch node has an implicit size of 1x1x1.
+bool isThreadGroupStage(Stage stage);
+
 const char* getStageName(Stage stage);
 
 void printDiagnosticArg(StringBuilder& sb, Stage val);
