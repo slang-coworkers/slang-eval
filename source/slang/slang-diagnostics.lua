@@ -3177,11 +3177,18 @@ standalone_note(
     span { loc = "member:Decl" }
 )
 
-warning(
+err(
     "interface-default-initializer",
     30521,
-    "initializing an interface variable with defaults is deprecated and may cause unexpected behavior",
-    span { loc = "expr:Expr", message = "initializing an interface variable with defaults is deprecated and may cause unexpected behavior. Please provide a compatible initializer or leave the variable uninitialized" }
+    "cannot default-initialize a value of interface type '~type:Type'",
+    span { loc = "location", message = "an interface-typed value has no default value, because its concrete type is unknown; initialize it with a value of a type that conforms to '~type'" }
+)
+
+err(
+    "interface-field-default-initializer",
+    30524,
+    "cannot default-initialize field '~field:Decl' of interface type '~type:Type'",
+    span { loc = "location", message = "an interface-typed value has no default value, because its concrete type is unknown; initialize '~field' with a value of a type that conforms to '~type'" }
 )
 
 --

@@ -31,7 +31,8 @@ struct BadImpl : IFoo
 
 IFoo factory(uint id)
 {
-    return BadImpl();
+    BadImpl impl;
+    return impl;
 }
 
 RWStructuredBuffer<float> outputBuffer;

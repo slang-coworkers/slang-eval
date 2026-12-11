@@ -6376,23 +6376,10 @@ struct ExprLoweringVisitorBase : public ExprVisitor<Derived, LoweredValInfo>
         UInt argCount = expr->args.getCount();
 
         // If the initializer list was empty, then the user was
-        // asking for default initialization, which should apply
-        // to almost any type...
+        // asking for default initialization.
         //
         if (argCount == 0)
         {
-            // ... However, that "almost" does not count interface
-            // types. Interfaces should not be default-initialized to avoid
-            // unspecified behavior, so we'll warn about it here.
-            if (auto declRefType = as<DeclRefType>(type))
-            {
-                if (auto interfaceDeclRef = declRefType->getDeclRef().as<InterfaceDecl>())
-                {
-                    context->getSink()->diagnose(
-                        Diagnostics::InterfaceDefaultInitializer{.expr = expr});
-                }
-            }
-
             return getDefaultVal(type.type);
         }
 

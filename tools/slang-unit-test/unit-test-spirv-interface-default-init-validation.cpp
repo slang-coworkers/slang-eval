@@ -1,12 +1,7 @@
 // unit-test-spirv-interface-default-init-validation.cpp
 //
-// Repro for: Invalid SPIR-V generated for default-initialized interface variables.
-// Expected behavior: successful compilation (possibly with a diagnostic; see issue #9191).
-// Actual behavior (with SLANG_RUN_SPIRV_VALIDATION=1): SPIR-V validation fails with
-// "Validation of generated SPIR-V failed." (internal error 99999).
-//
-// NOTE: This test is written as a *regression test* (it expects success). It will fail until the
-// underlying bug is fixed.
+// Validates the SPIR-V generated for a zero-initialized interface local. An explicit `{}`
+// initializer is invalid for an interface-typed value, so the test uses `-zero-initialize`.
 
 #include "../../source/core/slang-process.h"
 #include "slang-com-ptr.h"
@@ -92,15 +87,18 @@ SLANG_UNIT_TEST(spirvInterfaceDefaultInitValidation)
     targetDesc.format = SLANG_SPIRV;
     targetDesc.profile = globalSession->findProfile("spirv_1_5");
 
-    slang::CompilerOptionEntry compilerOptionEntries[1] = {};
+    slang::CompilerOptionEntry compilerOptionEntries[2] = {};
     compilerOptionEntries[0].name = slang::CompilerOptionName::EmitSpirvDirectly;
     compilerOptionEntries[0].value.kind = slang::CompilerOptionValueKind::Int;
     compilerOptionEntries[0].value.intValue0 = 1;
+    compilerOptionEntries[1].name = slang::CompilerOptionName::ZeroInitialize;
+    compilerOptionEntries[1].value.kind = slang::CompilerOptionValueKind::Int;
+    compilerOptionEntries[1].value.intValue0 = 1;
 
     slang::SessionDesc sessionDesc = {};
     sessionDesc.targetCount = 1;
     sessionDesc.targets = &targetDesc;
-    sessionDesc.compilerOptionEntryCount = 1;
+    sessionDesc.compilerOptionEntryCount = 2;
     sessionDesc.compilerOptionEntries = compilerOptionEntries;
 
     ComPtr<slang::ISession> session;
@@ -120,12 +118,14 @@ SLANG_UNIT_TEST(spirvInterfaceDefaultInitValidation)
 
         IHelper test(int val)
         {
-            IHelper ret = { };
+            IHelper ret;
 
             switch (val % 4)
             {
             case 0:
-                ret = { HelperImpl1(val) };
+                HelperImpl1 impl;
+                impl.storedVal = val;
+                ret = impl;
                 break;
             default:
                 break;

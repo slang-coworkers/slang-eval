@@ -3338,6 +3338,30 @@ public:
         ConstructorDecl::ConstructorFlavor flavor);
     bool isCStyleType(Type* type, HashSet<Type*>& isVisit);
 
+    /// Find an interface-typed value that default-initializing a value of `type` would have to
+    /// create, and return its interface type, or null if there is none.
+    ///
+    /// Default-initializing a struct default-initializes its base and each field that has no
+    /// initial-value expression, and default-initializing an array or a tuple default-initializes
+    /// its elements, so an interface type reached along those paths counts. Such a value has no
+    /// default, because its concrete type is only known once it is initialized from a value of a
+    /// conforming type. If `ioField` is non-null and the value found is a field of a nested
+    /// struct, the innermost such field is written to `*ioField`; otherwise `*ioField` is left
+    /// unchanged.
+    Type* findInterfaceTypeRequiringDefaultValue(Type* type, VarDeclBase** ioField = nullptr);
+
+    /// Return whether default-initializing a value of `type` would create an interface-typed
+    /// value, and if so, and `shouldDiagnose` is true, report an error at `loc`. `field` names the
+    /// field being default-initialized, or is null when the value is not a field.
+    ///
+    /// Callers that only probe whether a coercion is possible pass false for `shouldDiagnose`, so
+    /// that they report nothing but still see the coercion fail.
+    bool diagnoseInterfaceInDefaultValue(
+        Type* type,
+        VarDeclBase* field,
+        SourceLoc loc,
+        bool shouldDiagnose);
+
     void addVisibilityModifier(Decl* decl, DeclVisibility vis);
 
     void checkRayPayloadStructFields(StructDecl* structDecl);
@@ -3595,6 +3619,10 @@ QualType getTypeForThisExpr(SemanticsVisitor* visitor, DeclRef<FunctionDeclBase>
 bool isUnsizedArrayType(Type* type);
 
 bool isInterfaceType(Type* type);
+
+/// Return whether `type` is a reference type whose values are pointers: a class, or an
+/// interface with a `[COM]` attribute.
+bool isManagedType(Type* type);
 
 bool isImmutableBufferType(Type* type);
 

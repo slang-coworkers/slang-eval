@@ -442,9 +442,14 @@ bool SemanticsVisitor::_readValueFromInitializerList(
         // on whether the type we are trying to read
         // is default-initializable.
         //
-        // For now, we will just pretend like everything
-        // is default-initializable and move along.
-        return true;
+        // A value whose default would include an interface-typed
+        // value is not; we treat every other type as
+        // default-initializable.
+        return !diagnoseInterfaceInDefaultValue(
+            toType,
+            nullptr,
+            fromInitializerListExpr->loc,
+            outToExpr != nullptr);
     }
 
     // Okay, we have at least one initializer list expression,
@@ -662,6 +667,124 @@ bool SemanticsVisitor::isCStyleType(Type* type, HashSet<Type*>& isVisit)
     }
 
     return cacheResult(true);
+}
+
+static Type* _findInterfaceTypeRequiringDefaultValueImpl(
+    SemanticsVisitor* visitor,
+    Type* type,
+    VarDeclBase** ioField,
+    HashSet<Type*>& structsOnPath)
+{
+    type = unwrapModifiedType(type);
+
+    // A class or `[COM]` interface type is a pointer, whose default value is null.
+    if (isManagedType(type))
+        return nullptr;
+    if (isInterfaceType(type))
+        return type;
+
+    if (auto arrayType = as<ArrayExpressionType>(type))
+    {
+        return _findInterfaceTypeRequiringDefaultValueImpl(
+            visitor,
+            arrayType->getElementType(),
+            ioField,
+            structsOnPath);
+    }
+
+    if (auto tupleType = as<TupleType>(type))
+    {
+        for (Index i = 0; i < tupleType->getMemberCount(); i++)
+        {
+            if (auto found = _findInterfaceTypeRequiringDefaultValueImpl(
+                    visitor,
+                    tupleType->getMember(i),
+                    ioField,
+                    structsOnPath))
+                return found;
+        }
+        return nullptr;
+    }
+
+    // The path is keyed on the specialized type rather than the declaration, so that
+    // `Box<Box<IFoo>>` still reaches the `IFoo` inside the inner `Box<IFoo>`. A generic struct
+    // whose field type grows with each level never repeats a type, so we also stop at the
+    // nesting depth past which checking reports such a type as too deeply nested.
+    auto structDeclRef = isDeclRefTypeOf<StructDecl>(type);
+    if (!structDeclRef || structsOnPath.getCount() >= kMaxTypeNestingDepth ||
+        !structsOnPath.add(type))
+        return nullptr;
+
+    auto astBuilder = visitor->getASTBuilder();
+    Type* found = nullptr;
+    if (auto baseStructType = findBaseStructType(astBuilder, structDeclRef))
+    {
+        found = _findInterfaceTypeRequiringDefaultValueImpl(
+            visitor,
+            baseStructType,
+            ioField,
+            structsOnPath);
+    }
+    for (auto fieldDeclRef :
+         getMembersOfType<VarDecl>(astBuilder, structDeclRef, MemberFilterStyle::Instance))
+    {
+        if (found)
+            break;
+
+        // A field with an initial-value expression takes that value instead of a default one.
+        if (fieldDeclRef.getDecl()->initExpr)
+            continue;
+
+        visitor->ensureDecl(fieldDeclRef, DeclCheckState::CanUseTypeOfValueDecl);
+        auto fieldType = getType(astBuilder, fieldDeclRef);
+        if (!fieldType)
+            continue;
+
+        VarDeclBase* innerField = nullptr;
+        found = _findInterfaceTypeRequiringDefaultValueImpl(
+            visitor,
+            fieldType,
+            &innerField,
+            structsOnPath);
+        if (found && ioField)
+            *ioField = innerField ? innerField : fieldDeclRef.getDecl();
+    }
+    structsOnPath.remove(type);
+    return found;
+}
+
+Type* SemanticsVisitor::findInterfaceTypeRequiringDefaultValue(Type* type, VarDeclBase** ioField)
+{
+    HashSet<Type*> structsOnPath;
+    return _findInterfaceTypeRequiringDefaultValueImpl(this, type, ioField, structsOnPath);
+}
+
+bool SemanticsVisitor::diagnoseInterfaceInDefaultValue(
+    Type* type,
+    VarDeclBase* field,
+    SourceLoc loc,
+    bool shouldDiagnose)
+{
+    auto interfaceType = findInterfaceTypeRequiringDefaultValue(type, &field);
+    if (!interfaceType)
+        return false;
+
+    if (shouldDiagnose)
+    {
+        if (field)
+        {
+            getSink()->diagnose(Diagnostics::InterfaceFieldDefaultInitializer{
+                .field = field,
+                .type = interfaceType,
+                .location = loc});
+        }
+        else
+        {
+            getSink()->diagnose(
+                Diagnostics::InterfaceDefaultInitializer{.type = interfaceType, .location = loc});
+        }
+    }
+    return true;
 }
 
 Expr* SemanticsVisitor::_createCtorInvokeExpr(
@@ -960,8 +1083,16 @@ bool SemanticsVisitor::_readAggregateValueFromInitializerList(
         {
             // If there wasn't an initialization
             // expression to be found, then we need
-            // to perform default initialization here.
+            // to perform default initialization here,
+            // which an interface type does not support.
             //
+            if (diagnoseInterfaceInDefaultValue(
+                    toType,
+                    nullptr,
+                    fromInitializerListExpr->loc,
+                    outToExpr != nullptr))
+                return false;
+
             // We will let this case come through the front-end
             // as an `InitializerListExpr` with zero arguments,
             // and then have the IR generation logic deal with
@@ -1087,6 +1218,16 @@ bool SemanticsVisitor::_readAggregateValueFromInitializerList(
             }
             else
             {
+                // An array whose size is only known at link time is filled
+                // with default-initialized elements.
+                //
+                if (diagnoseInterfaceInDefaultValue(
+                        toElementType,
+                        nullptr,
+                        fromInitializerListExpr->loc,
+                        outToExpr != nullptr))
+                    return false;
+
                 auto toMakeArrayFromElementExpr = m_astBuilder->create<MakeArrayFromElementExpr>();
                 toMakeArrayFromElementExpr->loc = fromInitializerListExpr->loc;
                 toMakeArrayFromElementExpr->type = QualType(toType);
@@ -1278,6 +1419,22 @@ bool SemanticsVisitor::_readAggregateValueFromInitializerList(
                      toStructDeclRef,
                      MemberFilterStyle::Instance))
             {
+                // A field that the initializer list does not cover takes
+                // its initial-value expression if it has one, and the default
+                // value of its type otherwise.
+                //
+                if (ioArgIndex >= argCount)
+                {
+                    if (!fieldDeclRef.getDecl()->initExpr &&
+                        diagnoseInterfaceInDefaultValue(
+                            getType(m_astBuilder, fieldDeclRef),
+                            fieldDeclRef.getDecl(),
+                            fromInitializerListExpr->loc,
+                            outToExpr != nullptr))
+                        return false;
+                    continue;
+                }
+
                 Expr* coercedArg = nullptr;
                 bool argResult = _readValueFromInitializerList(
                     getType(m_astBuilder, fieldDeclRef),
@@ -1377,6 +1534,20 @@ bool SemanticsVisitor::_coerceInitializerList(
     {
         return true;
     }
+
+    // An empty initializer list default-initializes a C-style type field by field, whether
+    // through its synthesized constructor or the legacy logic below. We check the specialized
+    // type before the synthesized constructor, because the default arguments of that
+    // constructor are built once for a generic struct, before a type parameter is known to be
+    // an interface type.
+    HashSet<Type*> visitSet;
+    if (argCount == 0 && isCStyleType(toType, visitSet) &&
+        diagnoseInterfaceInDefaultValue(
+            toType,
+            nullptr,
+            fromInitializerListExpr->loc,
+            outToExpr != nullptr))
+        return false;
 
     // Try to invoke the synthesized constructor if it exists
     if (createInvokeExprForSynthesizedCtor(toType, fromInitializerListExpr, outToExpr))

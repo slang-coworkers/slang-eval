@@ -3142,8 +3142,15 @@ static Expr* constructDefaultConstructorForType(
 
     // At the last, we will check if the type is a C-style type, if it is, we will use empty
     // initializer list to construct the default constructor.
+    //
+    // An empty initializer list cannot default-initialize an interface-typed value, so a type
+    // whose default value would include one gets no default value here. A member-wise
+    // constructor therefore takes such a field as a required argument instead of reporting an
+    // error for a default it may never use, while `-zero-initialize` falls back to a
+    // `DefaultConstructExpr` that zero-fills the value.
     HashSet<Type*> visitSet;
-    if (visitor->isCStyleType(type, visitSet))
+    if (visitor->isCStyleType(type, visitSet) &&
+        !visitor->findInterfaceTypeRequiringDefaultValue(type))
     {
         auto initListExpr = visitor->getASTBuilder()->create<InitializerListExpr>();
         initListExpr->loc = loc;
@@ -7746,7 +7753,21 @@ bool SemanticsVisitor::trySynthesizeConstructorRequirementWitness(
     }
 
     if (isDefaultInitializableType)
+    {
         context->parentDecl->addMember(ctorDecl);
+
+        // The synthesized default constructor default-initializes each field that has no
+        // initial-value expression, which a field whose default includes an interface-typed
+        // value does not allow. A user-defined default constructor satisfies the requirement
+        // instead, so we only get here without one.
+        for (auto field : context->parentDecl->getDirectMemberDeclsOfType<VarDeclBase>())
+        {
+            if (field->initExpr || isEffectivelyStatic(field))
+                continue;
+            ensureDecl(field, DeclCheckState::CanUseTypeOfValueDecl);
+            diagnoseInterfaceInDefaultValue(field->getType(), field, field->loc, true);
+        }
+    }
 
     auto containerDecl = getParentDecl(ctorDecl);
     auto containerDeclRef = getDefaultDeclRef(containerDecl);
@@ -13225,6 +13246,12 @@ void SemanticsDeclBodyVisitor::visitAggTypeDecl(AggTypeDecl* aggTypeDecl)
     {
         ensureDecl(varDeclBase->getDefaultDeclRef(), DeclCheckState::DefaultConstructorReadyForUse);
         if (!isDefaultInitializableType || varDeclBase->initExpr)
+            continue;
+        // A field whose default would include an interface-typed value gets no initial value:
+        // a user-defined default constructor initializes it, and synthesizing the default
+        // constructor has reported it otherwise.
+        if (!isEffectivelyStatic(varDeclBase) &&
+            findInterfaceTypeRequiringDefaultValue(varDeclBase->getType()))
             continue;
         varDeclBase->initExpr = constructDefaultInitExprForType(this, varDeclBase);
     }

@@ -3404,6 +3404,7 @@ Expr* SemanticsVisitor::ResolveInvoke(InvokeExpr* expr)
         initListExpr->args.addRange(expr->arguments);
         initListExpr->type = m_astBuilder->getInitializerListType();
         Expr* outExpr = nullptr;
+        auto errorCountBeforeCoercion = getSink()->getErrorCount();
         if (_coerceInitializerList(typetype->getType(), &outExpr, initListExpr))
         {
             // If there is a coercion error, make sure we return a valid original expr
@@ -3429,6 +3430,11 @@ Expr* SemanticsVisitor::ResolveInvoke(InvokeExpr* expr)
             }
             return outExpr;
         }
+
+        // A coercion that failed and reported why, such as `IFoo()` for an interface type
+        // `IFoo` that has no default value, does not also get the error below.
+        if (getSink()->getErrorCount() != errorCountBeforeCoercion)
+            return CreateErrorExpr(expr);
     }
 
     // Nothing at all was found that we could even consider invoking.
