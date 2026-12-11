@@ -21,6 +21,17 @@ bool DebugValueStoreContext::isTypeKind(IRInst* inst)
 }
 bool DebugValueStoreContext::isDebuggableType(IRType* type)
 {
+    // SPIR-V cannot store an opaque handle in the function-local variable that backs other
+    // debug variables, so a debugger follows the handle through `DebugValue` on its SSA value
+    // instead. An aggregate containing a handle stays non-debuggable: type legalization splits
+    // it into separate values that one debug variable cannot describe.
+    if (isLeafUnstorableOpaqueHandleType(type))
+        return true;
+    return isDebuggableDataType(type);
+}
+
+bool DebugValueStoreContext::isDebuggableDataType(IRType* type)
+{
     if (bool* result = m_mapTypeToDebugability.tryGetValue(type))
         return *result;
 
@@ -35,7 +46,7 @@ bool DebugValueStoreContext::isDebuggableType(IRType* type)
             bool structDebuggable = true;
             for (auto field : structType->getFields())
             {
-                if (!isDebuggableType(field->getFieldType()))
+                if (!isDebuggableDataType(field->getFieldType()))
                 {
                     structDebuggable = false;
                     break;
@@ -48,7 +59,7 @@ bool DebugValueStoreContext::isDebuggableType(IRType* type)
     case kIROp_UnsizedArrayType:
         {
             auto arrayType = static_cast<IRArrayTypeBase*>(type);
-            debuggable = isDebuggableType(arrayType->getElementType());
+            debuggable = isDebuggableDataType(arrayType->getElementType());
             break;
         }
     case kIROp_HLSLInputPatchType:
@@ -56,7 +67,7 @@ bool DebugValueStoreContext::isDebuggableType(IRType* type)
     case kIROp_HLSLTriangleStreamType:
         {
             auto elementType = as<IRType>(type->getOperand(0));
-            debuggable = isDebuggableType(elementType);
+            debuggable = isDebuggableDataType(elementType);
             break;
         }
     case kIROp_VectorType:
@@ -72,14 +83,14 @@ bool DebugValueStoreContext::isDebuggableType(IRType* type)
         {
             auto specType = as<IRSpecialize>(type);
             auto specTypeDebuggable =
-                isDebuggableType((IRType*)getResolvedInstForDecorations(specType));
+                isDebuggableDataType((IRType*)getResolvedInstForDecorations(specType));
             if (!specTypeDebuggable)
                 break;
             for (UInt i = 0; i < specType->getArgCount(); i++)
             {
                 auto arg = specType->getArg(i);
                 if (isTypeKind(arg->getDataType()) &&
-                    !isDebuggableType((IRType*)specType->getArg(i)))
+                    !isDebuggableDataType((IRType*)specType->getArg(i)))
                 {
                     specTypeDebuggable = false;
                     break;
@@ -91,7 +102,7 @@ bool DebugValueStoreContext::isDebuggableType(IRType* type)
     case kIROp_EnumType:
         {
             auto enumType = as<IREnumType>(type);
-            debuggable = isDebuggableType(enumType->getTagType());
+            debuggable = isDebuggableDataType(enumType->getTagType());
             break;
         }
     default:
