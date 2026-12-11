@@ -1531,6 +1531,39 @@ struct PeepholeContext : InstPassBase
                                 }
                             }
                         }
+                        // array -> array, element by element. The front end emits this cast
+                        // between arrays of matrices that differ only in layout. While either
+                        // side has an unresolved matrix layout we leave the cast alone, because
+                        // `specializeMatrixLayout` may give both sides the same type, and the
+                        // cast then folds to its operand instead of copying every element.
+                        else if (auto toArr = as<IRArrayType>(toType))
+                        {
+                            auto fromSizedArr = as<IRArrayType>(fromArr);
+                            auto fromCountLit = fromSizedArr
+                                                    ? as<IRIntLit>(fromSizedArr->getElementCount())
+                                                    : nullptr;
+                            auto toCountLit = as<IRIntLit>(toArr->getElementCount());
+                            if (fromCountLit && toCountLit &&
+                                fromCountLit->getValue() == toCountLit->getValue() &&
+                                !hasUnresolvedMatrixLayout(fromType) &&
+                                !hasUnresolvedMatrixLayout(toType))
+                            {
+                                List<IRInst*> elems;
+                                auto count = (UInt)fromCountLit->getValue();
+                                elems.setCount((Index)count);
+                                for (UInt i = 0; i < count; ++i)
+                                {
+                                    elems[(Index)i] = builder.emitCast(
+                                        toArr->getElementType(),
+                                        builder.emitElementExtract(val, i));
+                                }
+                                auto newInst =
+                                    builder.emitMakeArray(toType, count, elems.getBuffer());
+                                inst->replaceUsesWith(newInst);
+                                maybeRemoveOldInst(inst);
+                                changed = true;
+                            }
+                        }
                     }
                 }
             }
@@ -2044,6 +2077,21 @@ struct PeepholeContext : InstPassBase
         // this to work: `if (IFoo.AssociatedType is int)`
         return type->parent->getOp() == kIROp_ModuleInst && !as<IRGlobalGenericParam>(type) &&
                !as<IRLookupWitnessMethod>(type);
+    }
+
+    /// Return true if `type` is a matrix type, or an array of them, whose layout is not yet a
+    /// literal row- or column-major value. `specializeMatrixLayout` replaces an `Unknown` layout
+    /// with the target default, and specialization replaces a generic layout argument.
+    bool hasUnresolvedMatrixLayout(IRType* type)
+    {
+        if (auto arrayType = as<IRArrayTypeBase>(type))
+            return hasUnresolvedMatrixLayout(arrayType->getElementType());
+        if (auto matrixType = as<IRMatrixType>(type))
+        {
+            auto layout = as<IRIntLit>(matrixType->getLayout());
+            return !layout || layout->getValue() == SLANG_MATRIX_LAYOUT_MODE_UNKNOWN;
+        }
+        return false;
     }
 
     bool processFunc(IRInst* func)
