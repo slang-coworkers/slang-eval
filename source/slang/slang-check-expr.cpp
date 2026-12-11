@@ -432,7 +432,24 @@ void SemanticsVisitor::diagnoseDeprecatedAndRemovedDeclRefUsage(
     }
 
     // If the declaration has not been removed in this language version, we report deprecation
-    // as a warning. The declaration formatter supplies its user-visible name here as well.
+    // as a warning. A `[DeprecatedSince]` deprecation starts only at its language version, so
+    // below that version the declaration is not yet deprecated by it; when it does apply, we
+    // report it instead of any plain `[deprecated]` decoration so a use is reported only once.
+    // The declaration formatter supplies its user-visible name here as well.
+    if (auto deprecatedSinceAttr = declRef.getDecl()->findModifier<DeprecatedSinceAttribute>())
+    {
+        if (moduleDecl->languageVersion >= deprecatedSinceAttr->sinceVersion)
+        {
+            getSink()->diagnose(Diagnostics::DeprecatedSinceUsage{
+                .decl = declRef.getDecl(),
+                .sinceVersion = deprecatedSinceAttr->sinceVersion,
+                .message = deprecatedSinceAttr->message,
+                .location = loc});
+
+            return;
+        }
+    }
+
     if (auto deprecatedAttr = declRef.getDecl()->findModifier<DeprecatedAttribute>())
     {
         getSink()->diagnose(Diagnostics::DeprecatedUsage{
