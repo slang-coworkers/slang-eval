@@ -337,7 +337,7 @@ public:
     /// If a container format has been specified produce a container (stored in m_containerBlob)
     SlangResult maybeCreateContainer();
     /// If a container has been constructed and the filename/path has contents will try to write
-    /// the container contents to the file
+    /// the container contents to the file. Any failure is reported to the sink as an error.
     SlangResult maybeWriteContainer(const String& fileName);
 
     Linkage* getLinkage() { return m_linkage; }

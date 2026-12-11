@@ -1117,17 +1117,23 @@ SlangResult EndToEndCompileRequest::maybeWriteContainer(const String& fileName)
         return SLANG_OK;
     }
 
-    // Filter the containerArtifact into things that can be written
+    // Filter the containerArtifact into things that can be written. Filtering fails when a
+    // significant artifact has no blob form (a host-callable shared library, for example), in
+    // which case the container cannot be written either.
     ComPtr<IArtifact> writeArtifact;
-    SLANG_RETURN_ON_FAIL(ArtifactContainerUtil::filter(m_containerArtifact, writeArtifact));
+    SlangResult res = ArtifactContainerUtil::filter(m_containerArtifact, writeArtifact);
 
     // Only write if there is something to write
-    if (writeArtifact)
+    if (SLANG_SUCCEEDED(res) && writeArtifact)
     {
-        SLANG_RETURN_ON_FAIL(ArtifactContainerUtil::writeContainer(writeArtifact, fileName));
+        res = ArtifactContainerUtil::writeContainer(writeArtifact, fileName);
     }
 
-    return SLANG_OK;
+    if (SLANG_FAILED(res))
+    {
+        getSink()->diagnose(Diagnostics::CannotWriteOutputFile{.path = fileName});
+    }
+    return res;
 }
 
 void EndToEndCompileRequest::generateOutput(ComponentType* program)
@@ -1257,6 +1263,7 @@ void EndToEndCompileRequest::generateOutput()
         // TODO(JS):
         // We could write the container into a source embedded format potentially
 
+        // A failed write is diagnosed to the sink, whose error count makes the compile fail.
         maybeWriteContainer(m_containerOutputPath);
 
         writeDependencyFile(this);
