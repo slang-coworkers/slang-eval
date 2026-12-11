@@ -1607,6 +1607,37 @@ static bool _canModifierBeDroppedDuringCoercion(Val* modifier)
     }
 }
 
+/// Can a value of `fromType` convert to `toType` by changing only the layout of the
+/// matrices it holds?
+///
+/// This holds for two matrix types with the same element type and dimensions, and for two
+/// sized arrays with the same element count whose element types convert this way, element
+/// by element. For example, `row_major float4x4[2]` (that is,
+/// `matrix<float,4,4,RowMajor>[2]`) converts to `float4x4[2]`. Unsized arrays are excluded
+/// because IR lowering converts an array one element at a time and needs its count.
+///
+static bool _isMatrixLayoutConversion(Type* toType, Type* fromType)
+{
+    if (auto toMatrixType = as<MatrixExpressionType>(toType))
+    {
+        auto fromMatrixType = as<MatrixExpressionType>(fromType);
+        return fromMatrixType &&
+               fromMatrixType->getElementType()->equals(toMatrixType->getElementType()) &&
+               fromMatrixType->getRowCount()->equals(toMatrixType->getRowCount()) &&
+               fromMatrixType->getColumnCount()->equals(toMatrixType->getColumnCount());
+    }
+    if (auto toArrayType = as<ArrayExpressionType>(toType))
+    {
+        auto fromArrayType = as<ArrayExpressionType>(fromType);
+        return fromArrayType && !fromArrayType->isUnsized() && !toArrayType->isUnsized() &&
+               fromArrayType->getElementCount()->equals(toArrayType->getElementCount()) &&
+               _isMatrixLayoutConversion(
+                   toArrayType->getElementType(),
+                   fromArrayType->getElementType());
+    }
+    return false;
+}
+
 static bool isSigned(Type* t)
 {
     auto basicType = as<BasicExpressionType>(t);
@@ -1916,6 +1947,35 @@ bool SemanticsVisitor::_coerce(
                         *outToExpr = fromExpr;
                     if (outCost)
                         *outCost = kConversionCost_SizedArrayToUnsizedArray;
+                    return true;
+                }
+
+                // A sized array whose elements differ from the parameter's only in matrix
+                // layout first converts to a sized array of the parameter's element type,
+                // which then passes as the unsized array.
+                if (toArrayType->isUnsized() && !fromArrayType->isUnsized() &&
+                    _isMatrixLayoutConversion(
+                        toArrayType->getElementType(),
+                        fromArrayType->getElementType()))
+                {
+                    auto sizedToType = m_astBuilder->getArrayType(
+                        toArrayType->getElementType(),
+                        fromArrayType->getElementCount());
+                    ConversionCost layoutCost = kConversionCost_None;
+                    if (!_coerce(
+                            site,
+                            sizedToType,
+                            outToExpr,
+                            fromType,
+                            fromExpr,
+                            sink,
+                            &layoutCost,
+                            nullptr))
+                    {
+                        return false;
+                    }
+                    if (outCost)
+                        *outCost = layoutCost + kConversionCost_SizedArrayToUnsizedArray;
                     return true;
                 }
             }
@@ -2312,30 +2372,21 @@ bool SemanticsVisitor::_coerce(
         }
     }
 
-    // matrix types with different layouts are convertible
-    if (auto fromMatrixType = as<MatrixExpressionType>(fromType))
+    if (_isMatrixLayoutConversion(toType, fromType))
     {
-        if (auto toMatrixType = as<MatrixExpressionType>(toType))
+        if (outCost)
         {
-            if (fromMatrixType->getElementType()->equals(toMatrixType->getElementType()) &&
-                fromMatrixType->getRowCount()->equals(toMatrixType->getRowCount()) &&
-                fromMatrixType->getColumnCount()->equals(toMatrixType->getColumnCount()))
-            {
-                if (outCost)
-                {
-                    *outCost = kConversionCost_MatrixLayout;
-                }
-                if (outToExpr)
-                {
-                    auto castExpr = getASTBuilder()->create<BuiltinCastExpr>();
-                    castExpr->type = toType;
-                    castExpr->loc = fromExpr->loc;
-                    castExpr->base = fromExpr;
-                    *outToExpr = castExpr;
-                }
-                return true;
-            }
+            *outCost = kConversionCost_MatrixLayout;
         }
+        if (outToExpr)
+        {
+            auto castExpr = getASTBuilder()->create<BuiltinCastExpr>();
+            castExpr->type = toType;
+            castExpr->loc = fromExpr->loc;
+            castExpr->base = fromExpr;
+            *outToExpr = castExpr;
+        }
+        return true;
     }
 
     // We allow a value of a `struct` type to be coerced to a function
