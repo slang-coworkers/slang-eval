@@ -2366,7 +2366,8 @@ struct SPIRVEmitContext : public SourceEmitterBase, public SPIRVEmitSharedContex
                     emitIntConstant(SpvSourceLanguageSlang, builder.getUIntType())); // Language.
                 // Register the module inst with this compilation unit as its debug scope.
                 // findDebugScope uses this to resolve the scope for global-level debug insts
-                // (IRDebugFunction, IRDebugVar promoted to global scope, etc.).
+                // (an IRDebugFunction without a recorded compilation unit, IRDebugVar promoted to
+                // global scope, etc.).
                 // Use the first compilation unit processed as the module scope.
                 if (*emittedSpvInst)
                 {
@@ -10573,6 +10574,19 @@ struct SPIRVEmitContext : public SourceEmitterBase, public SPIRVEmitSharedContex
     }
 
 
+    /// Return the parent scope of the function that `debugFunc` describes. That is the compilation
+    /// unit recorded on `debugFunc`, which lowering sets to the compilation unit of the file that
+    /// defines the function. We cannot use `findDebugScope` for every function, because it
+    /// resolves a global DebugFunction to the one module-level scope of the linked module, the
+    /// entry point's compilation unit. A DebugFunction without a recorded compilation unit, such
+    /// as one from a module serialized by an older compiler, still uses `findDebugScope`.
+    SpvInst* findDebugFunctionParentScope(IRDebugFunction* debugFunc)
+    {
+        if (auto compilationUnit = debugFunc->getCompilationUnit())
+            return ensureInst(compilationUnit);
+        return findDebugScope(debugFunc);
+    }
+
     SpvInst* emitDebugFunction(
         SpvInstParent* parent,
         SpvInst* firstBlock,
@@ -10586,7 +10600,7 @@ struct SPIRVEmitContext : public SourceEmitterBase, public SPIRVEmitSharedContex
             return debugFuncInfo;
         }
 
-        auto scope = findDebugScope(debugFunc);
+        auto scope = debugFunc ? findDebugFunctionParentScope(debugFunc) : nullptr;
         if (!scope)
             return nullptr;
 
@@ -12174,9 +12188,9 @@ SlangResult emitSPIRVFromIR(
     }
 
     // Also update the module-level debug scope to use the entry point's compilation unit.
-    // Without this, DebugFunction and DebugGlobalVariable from the main shader file would
-    // have their parent scope set to the first-processed compilation unit, which may belong
-    // to an imported module rather than the main shader file.
+    // Without this, DebugGlobalVariable from the main shader file, and a DebugFunction without a
+    // recorded compilation unit, would have their parent scope set to the first-processed
+    // compilation unit, which may belong to an imported module rather than the main shader file.
     if (context.m_defaultDebugSource)
     {
         auto moduleInst = irModule->getModuleInst();
