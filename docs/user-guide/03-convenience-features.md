@@ -377,7 +377,7 @@ int test()
 
 Slang currently supports overloading the following operators: `+`, `-`, `*`, `/`, `%`, `&`, `|`, `<`, `>`, `<=`, `>=`, `==`, `!=`, unary `+`, unary `-`, `~`, and `!`. Please note that overloading the `&&` and `||` operators is not supported.
 
-An operator overload is a global function (or a function in a namespace) that takes every operand as a parameter. It cannot be declared as a member of a `struct`, an `extension` or an `interface`; the compiler reports an error for such a declaration. To overload an operator for a generic type, declare a generic global operator with the constraints that the operator needs:
+An overload of one of these operators is a global function (or a function in a namespace) that takes every operand as a parameter. It cannot be declared as a member of a `struct`, an `extension` or an `interface`, and the compiler reports an error for such a declaration; the call operator `operator()` and `__subscript`, described below, are the members that overload operators. To overload an operator for a generic type, declare a generic global operator with the constraints that the operator needs:
 
 ```slang
 interface IAdd
