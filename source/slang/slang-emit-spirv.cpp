@@ -4680,7 +4680,9 @@ struct SPIRVEmitContext : public SourceEmitterBase, public SPIRVEmitSharedContex
         // - An OpVariable `actualHelperVar`
         // - An OpDebugDeclare to associate `spvDebugLocalVar` with `actualHelperVar`
         // The `actualHelperVar` is used to update the actual value of the variable
-        // at each kIROp_DebugValue instruction.
+        // at each kIROp_DebugValue instruction. A type that cannot live in a function-local
+        // variable, such as an opaque handle, gets only the OpDebugLocalVariable, and its
+        // values reach the debugger through OpDebugValue alone.
         //
         auto scope = findDebugScope(debugVar);
         if (!scope)

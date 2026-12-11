@@ -2344,7 +2344,6 @@ struct SPIRVLegalizationContext : public SourceEmitterBase
             return;
         }
 
-        // Unsupported type, remove the DebugValue.
         if (!isSimpleDataType(valueType) && !isLeafUnstorableOpaqueHandleType(valueType))
         {
             inst->removeAndDeallocate();
