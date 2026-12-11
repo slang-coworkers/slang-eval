@@ -507,6 +507,21 @@ struct IROffsetDecoration : IRDecoration
     IRIntegerValue getOffset() { return getOffsetOperand()->getValue(); }
 };
 
+/// Marks a storage type whose memory layout follows the layout rules named by the
+/// decoration. The `SizeAndAlignment` decorations of a type, and the `Offset`
+/// decorations of its fields, cache layouts computed under any rules, so a type can
+/// carry them for several rules; this decoration names the rules of its memory.
+FIDDLE()
+struct IRPhysicalTypeDecoration : IRDecoration
+{
+    FIDDLE(leafInst())
+
+    IRTypeLayoutRuleName getLayoutName()
+    {
+        return IRTypeLayoutRuleName(cast<IRIntLit>(getLayoutNameOperand())->getValue());
+    }
+};
+
 
 FIDDLE()
 struct IRSequentialIDDecoration : IRDecoration
@@ -4622,9 +4637,12 @@ $(type_info.return_type) $(type_info.method_name)(
     IRVarLayout* getVarLayout(List<IRInst*> const& operands);
     IREntryPointLayout* getEntryPointLayout(IRVarLayout* paramsLayout, IRVarLayout* resultLayout);
 
-    void addPhysicalTypeDecoration(IRInst* value)
+    void addPhysicalTypeDecoration(IRInst* value, IRTypeLayoutRuleName layoutRuleName)
     {
-        addDecoration(value, kIROp_PhysicalTypeDecoration);
+        addDecoration(
+            value,
+            kIROp_PhysicalTypeDecoration,
+            getIntValue(getIntType(), (IRIntegerValue)layoutRuleName));
     }
 
     void addAlignedAddressDecoration(IRInst* value, IRInst* alignment)

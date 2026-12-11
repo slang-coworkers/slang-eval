@@ -138,7 +138,7 @@ struct SPIRVLegalizationContext : public SourceEmitterBase
             inst->getElementType(),
             builder.getIntValue(builder.getIntType(), elementSize.getStride()));
         const auto structType = builder.createStructType();
-        builder.addPhysicalTypeDecoration(structType);
+        builder.addPhysicalTypeDecoration(structType, layoutRules->ruleName);
         const auto arrayKey = builder.createStructKey();
         builder.createStructField(structType, arrayKey, arrayType);
         IRSizeAndAlignment structSize;
@@ -214,7 +214,6 @@ struct SPIRVLegalizationContext : public SourceEmitterBase
         IRBuilder builder(cbParamInst);
         builder.setInsertBefore(cbParamInst);
         auto structType = builder.createStructType();
-        builder.addPhysicalTypeDecoration(structType);
         addToWorkList(structType);
         StringBuilder sb;
         sb << "cbuffer_";
@@ -229,6 +228,7 @@ struct SPIRVLegalizationContext : public SourceEmitterBase
         auto rules = getTypeLayoutRuleForBuffer(
             m_sharedContext->m_targetProgram,
             cbParamInst->getDataType());
+        builder.addPhysicalTypeDecoration(structType, rules->ruleName);
         IRSizeAndAlignment sizeAlignment;
         getSizeAndAlignment(m_sharedContext->m_targetRequest, rules, structType, &sizeAlignment);
         traverseUses(

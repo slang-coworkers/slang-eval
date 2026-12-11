@@ -1657,8 +1657,10 @@ local insts = {
 			},
 			{
 				PhysicalType = {
+					-- A `[PhysicalType(l)]` decoration marks a storage type with an explicit memory layout
+					-- that follows layout rules `l`.
 					struct_name = "PhysicalTypeDecoration",
-					min_operands = 1,
+					operands = { { "layoutNameOperand" } },
 				},
 			},
 			{
