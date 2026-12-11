@@ -2201,22 +2201,11 @@ struct SPIRVEmitContext : public SourceEmitterBase, public SPIRVEmitSharedContex
                         IRSizeAndAlignment sizeAndAlignment;
                         uint32_t stride;
 
-                        if (auto layout = valueType->findDecoration<IRSizeAndAlignmentDecoration>())
-                        {
-                            auto rule = IRTypeLayoutRules::get(layout->getLayoutName());
-                            getSizeAndAlignment(
-                                m_targetRequest,
-                                rule,
-                                valueType,
-                                &sizeAndAlignment);
-                        }
-                        else
-                        {
-                            getNaturalSizeAndAlignment(
-                                m_targetRequest,
-                                valueType,
-                                &sizeAndAlignment);
-                        }
+                        getSizeAndAlignment(
+                            m_targetRequest,
+                            getMemoryLayoutRules(valueType),
+                            valueType,
+                            &sizeAndAlignment);
                         uint64_t valueSize = sizeAndAlignment.size;
 
                         // Any unsized data type (e.g. struct or array) will have size of
@@ -6366,6 +6355,25 @@ struct SPIRVEmitContext : public SourceEmitterBase, public SPIRVEmitSharedContex
         return false;
     }
 
+    /// Return the layout rules that describe how `type` is laid out in memory.
+    ///
+    /// A storage type names those rules in its `PhysicalType` decoration. Its
+    /// `SizeAndAlignment` decorations, and its fields' `Offset` decorations, cache every
+    /// layout computed for it under any rules (this emitter computes natural layouts for
+    /// the `Aligned` operand of a load and for debug info), so they do not identify the
+    /// rules of its memory. Types without a `PhysicalType` decoration, such as scalars,
+    /// vectors and a Block wrapper struct whose single field is at offset zero, use the
+    /// rules of their first `SizeAndAlignment` decoration, or natural layout if they have
+    /// none.
+    IRTypeLayoutRules* getMemoryLayoutRules(IRType* type)
+    {
+        if (auto physicalType = type->findDecoration<IRPhysicalTypeDecoration>())
+            return IRTypeLayoutRules::get(physicalType->getLayoutName());
+        if (auto layout = type->findDecoration<IRSizeAndAlignmentDecoration>())
+            return IRTypeLayoutRules::get(layout->getLayoutName());
+        return IRTypeLayoutRules::getNatural();
+    }
+
     void emitLayoutDecorations(IRStructType* structType, SpvWord spvStructID)
     {
         /*****
@@ -6387,12 +6395,7 @@ struct SPIRVEmitContext : public SourceEmitterBase, public SPIRVEmitSharedContex
          * assigned the same Offset.
          *
          *****/
-        auto layout = structType->findDecoration<IRSizeAndAlignmentDecoration>();
-        IRTypeLayoutRuleName layoutRuleName = IRTypeLayoutRuleName::Natural;
-        if (layout)
-        {
-            layoutRuleName = layout->getLayoutName();
-        }
+        auto layoutRules = getMemoryLayoutRules(structType);
         int32_t id = 0;
         bool isPhysicalType = isPhysicalCompositeType(structType);
         for (auto field : structType->getFields())
@@ -6497,7 +6500,7 @@ struct SPIRVEmitContext : public SourceEmitterBase, public SPIRVEmitSharedContex
             }
             else
             {
-                getOffset(m_targetRequest, IRTypeLayoutRules::get(layoutRuleName), field, &offset);
+                getOffset(m_targetRequest, layoutRules, field, &offset);
             }
             emitOpMemberDecorateOffset(
                 getSection(SpvLogicalSectionID::Annotations),
@@ -6520,11 +6523,10 @@ struct SPIRVEmitContext : public SourceEmitterBase, public SPIRVEmitSharedContex
                 // of the rows in a RowMajor - decorated matrix or columns in a
                 // ColMajor - decorated matrix.
                 IRIntegerValue matrixStride = 0;
-                auto rule = IRTypeLayoutRules::get(layoutRuleName);
                 IRSizeAndAlignment elementSizeAlignment;
                 getSizeAndAlignment(
                     m_targetRequest,
-                    rule,
+                    layoutRules,
                     matrixType->getElementType(),
                     &elementSizeAlignment);
                 IRIntegerValue matrixMinorVectorCount = 0;
@@ -6557,9 +6559,10 @@ struct SPIRVEmitContext : public SourceEmitterBase, public SPIRVEmitSharedContex
                 // We need the size of our vector. To get the stride we need to know how 'big'
                 // each vector element is inside an array, due to this we align our vector
                 // as if a composite.
-                auto vectorSize =
-                    rule->getVectorSizeAndAlignment(elementSizeAlignment, matrixMinorVectorCount);
-                vectorSize = rule->alignCompositeElement(vectorSize);
+                auto vectorSize = layoutRules->getVectorSizeAndAlignment(
+                    elementSizeAlignment,
+                    matrixMinorVectorCount);
+                vectorSize = layoutRules->alignCompositeElement(vectorSize);
                 matrixStride = vectorSize.getStride();
                 emitOpMemberDecorateMatrixStride(
                     getSection(SpvLogicalSectionID::Annotations),
