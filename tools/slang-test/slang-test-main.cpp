@@ -2706,6 +2706,49 @@ static bool receivedNullResult(JSONRPCConnection* connection)
            resultResponse.result.getKind() == JSONValue::Kind::Null;
 }
 
+// Send `initialized` and answer the server's `workspace/configuration` request with `null` for
+// every item, as a client with no Slang settings does. The LSP specification has a client answer
+// `null` for each setting it cannot provide, and editors without a Slang extension, such as Zed,
+// answer every item that way.
+static SlangResult sendInitializedWithNullConfiguration(JSONRPCConnection* connection)
+{
+    SLANG_RETURN_ON_FAIL(connection->sendCall(UnownedStringSlice("initialized")));
+    while (true)
+    {
+        SLANG_RETURN_ON_FAIL(connection->waitForResult(-1));
+        JSONRPCCall call;
+        SLANG_RETURN_ON_FAIL(connection->getRPC(&call));
+        if (call.method != LanguageServerProtocol::ConfigurationParams::methodName)
+        {
+            // The server sends `client/registerCapability` before the configuration request.
+            // Only requests carry an id; notifications get no response.
+            if (call.id.isValid())
+                SLANG_RETURN_ON_FAIL(connection->sendNullResult(call.id));
+            continue;
+        }
+
+        LanguageServerProtocol::ConfigurationParams params;
+        SLANG_RETURN_ON_FAIL(connection->toNativeArgsOrSendError(call.params, &params, call.id));
+        bool requestsWorkspaceSearch = false;
+        for (const auto& item : params.items)
+        {
+            if (item.section == "slang.searchInAllWorkspaceDirectories")
+                requestsWorkspaceSearch = true;
+        }
+        if (!requestsWorkspaceSearch)
+            return SLANG_FAIL;
+
+        List<JSONValue> nullValues;
+        for (Index i = 0; i < params.items.getCount(); ++i)
+            nullValues.add(JSONValue::makeNull());
+        JSONResultResponse response;
+        response.id = call.id;
+        response.result =
+            connection->getContainer()->createArray(nullValues.getBuffer(), nullValues.getCount());
+        return connection->sendRPC(&response);
+    }
+}
+
 TestResult runLanguageServerTest(TestContext* context, TestInput& input)
 {
     // We don't support running language server tests in parallel yet.
@@ -2747,7 +2790,8 @@ TestResult runLanguageServerTest(TestContext* context, TestInput& input)
     }
     else if (
         input.testOptions->commandOptions.containsKey("additional-search-path-order") ||
-        input.testOptions->commandOptions.containsKey("workspace-search-toggle"))
+        input.testOptions->commandOptions.containsKey("workspace-search-toggle") ||
+        input.testOptions->commandOptions.containsKey("null-configuration"))
     {
         auto fixtureDir = Path::getParentDirectory(fullPath);
         wsFolder.name = "workspace";
@@ -2831,6 +2875,12 @@ TestResult runLanguageServerTest(TestContext* context, TestInput& input)
             return TestResult::Fail;
     }
 
+    if (input.testOptions->commandOptions.containsKey("null-configuration"))
+    {
+        if (SLANG_FAILED(sendInitializedWithNullConfiguration(connection)))
+            return TestResult::Fail;
+    }
+
     // Send open document call.
     String testFileContent;
 
@@ -2867,6 +2917,11 @@ TestResult runLanguageServerTest(TestContext* context, TestInput& input)
                     diagnostics.add(arg);
                     goto repeat;
                 }
+                // A configuration change makes the server ask the client to refresh; those
+                // requests are not the response being waited for.
+                if (call.method == "workspace/semanticTokens/refresh" ||
+                    call.method == "workspace/inlayHint/refresh")
+                    goto repeat;
             }
             return SLANG_OK;
     };
