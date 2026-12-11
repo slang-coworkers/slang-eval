@@ -427,6 +427,24 @@ struct OuterParamInfoLink
     OuterParamInfoLink* next;
 };
 
+// Return the innermost decoration of type `T` on the access chain `outerParamInfo`,
+// searching from the leaf outward, or null when no node of the chain carries one. A
+// struct field is represented by its key, because lowering attaches a field
+// declaration's modifiers to the key.
+template<typename T>
+static T* findDecorationOnAccessChain(OuterParamInfoLink* outerParamInfo)
+{
+    for (auto link = outerParamInfo; link; link = link->next)
+    {
+        auto decorParent = link->outerParam;
+        if (auto field = as<IRStructField>(decorParent))
+            decorParent = field->getKey();
+        if (auto decoration = decorParent->findDecoration<T>())
+            return decoration;
+    }
+    return nullptr;
+}
+
 GLSLSystemValueInfo* getGLSLSystemValueInfo(
     GLSLLegalizationContext* context,
     CodeGenContext* codeGenContext,
@@ -1049,18 +1067,10 @@ void createVarLayoutForLegalizedGlobalParam(
     // Make sure we respect the decoration on the inner most node.
     // So that the decoration on a struct field overrides the outer decoration
     // on a parameter of the struct type.
-    for (; outerParamInfo; outerParamInfo = outerParamInfo->next)
+    if (auto interpolationModeDecor =
+            findDecorationOnAccessChain<IRInterpolationModeDecoration>(outerParamInfo))
     {
-        auto paramInfo = outerParamInfo->outerParam;
-        auto decorParent = paramInfo;
-        if (auto field = as<IRStructField>(decorParent))
-            decorParent = field->getKey();
-        if (auto interpolationModeDecor =
-                decorParent->findDecoration<IRInterpolationModeDecoration>())
-        {
-            builder->addInterpolationModeDecoration(globalParam, interpolationModeDecor->getMode());
-            break;
-        }
+        builder->addInterpolationModeDecoration(globalParam, interpolationModeDecor->getMode());
     }
 
     if (declarator && declarator->flavor == GlobalVaryingDeclarator::Flavor::meshOutputPrimitives)
