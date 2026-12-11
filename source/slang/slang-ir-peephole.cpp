@@ -1458,9 +1458,10 @@ struct PeepholeContext : InstPassBase
                 IRBuilder builder(module);
                 IRBuilderSourceLocRAII srcLocRAII(&builder, inst->sourceLoc);
                 builder.setInsertBefore(inst);
-                // See if we can replace the default construct inst with concrete values.
-                if (auto newCast =
-                        builder.emitCast(inst->getFullType(), inst->getOperand(0), false))
+                // A rate qualifier on the cast (such as `@ConstExpr`) does not change how it
+                // lowers, so we work with the cast's data type throughout.
+                auto toType = inst->getDataType();
+                if (auto newCast = builder.emitCast(toType, inst->getOperand(0), false))
                 {
                     inst->replaceUsesWith(newCast);
                     maybeRemoveOldInst(inst);
@@ -1474,7 +1475,6 @@ struct PeepholeContext : InstPassBase
                     // float[4]).
                     auto val = inst->getOperand(0);
                     auto fromType = val->getDataType();
-                    auto toType = inst->getFullType();
 
                     // vector -> array
                     if (auto fromVec = as<IRVectorType>(fromType))
