@@ -733,6 +733,7 @@ struct SemanticsDeclHeaderVisitor : public SemanticsDeclVisitorBase,
     void checkInterfaceRequirement(Decl* decl);
 
     void checkCallableDeclCommon(CallableDecl* decl);
+    void diagnoseOperatorDeclaredAsMember(CallableDecl* decl);
     void maybeInferPrefixModifierForOperator(CallableDecl* decl);
     void checkPublicCallableOperandVisibility(CallableDecl* decl);
 
@@ -16189,6 +16190,33 @@ static bool isPrefixOperatorName(Name* name)
     return text == "-" || text == "+" || text == "~" || text == "!";
 }
 
+// True if `name` was written with `operator <op>` syntax, such as `operator+`, `operator?:` or
+// `operator()`. Such a name is the operator's own punctuation, and neither an identifier nor a name
+// the compiler synthesizes (such as `$init`) begins with one of these characters.
+static bool isOperatorFunctionName(Name* name)
+{
+    if (!name)
+        return false;
+    auto text = name->text.getUnownedSlice();
+    return text.getLength() != 0 && UnownedStringSlice("+-*/%!~<>=&|^,?(").indexOf(text[0]) >= 0;
+}
+
+// Diagnoses an operator overload declared as a member of a type, an `extension` or an interface.
+// An operator expression such as `a + b` finds its callee by lexical lookup of the operator name,
+// which reaches the global operator functions but not the members of the operand types, so such a
+// member would be accepted here but could not be called with operator syntax from outside its own
+// type. The call operator `operator()` is the exception: a call `f(x)` on a value `f` looks
+// `operator()` up as a member of the type of `f`.
+void SemanticsDeclHeaderVisitor::diagnoseOperatorDeclaredAsMember(CallableDecl* decl)
+{
+    auto name = decl->getName();
+    if (!isOperatorFunctionName(name) || name->text.getUnownedSlice() == "()")
+        return;
+    if (!getParentAggTypeDeclBase(decl))
+        return;
+    getSink()->diagnose(Diagnostics::OperatorDeclaredAsMember{.decl = decl});
+}
+
 // Attaches a `PrefixModifier` to a user-defined unary operator declaration
 // (e.g. `A operator-(A a)`) so it can be used in prefix position.
 //
@@ -16246,6 +16274,7 @@ void SemanticsDeclHeaderVisitor::checkCallableDeclCommon(CallableDecl* decl)
         ensureDecl(paramDecl, DeclCheckState::ReadyForReference);
     }
 
+    diagnoseOperatorDeclaredAsMember(decl);
     maybeInferPrefixModifierForOperator(decl);
 
     // Check that no parameter without a default value follows a parameter with one.

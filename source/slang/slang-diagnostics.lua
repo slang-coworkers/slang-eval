@@ -1604,6 +1604,13 @@ err(
 )
 
 err(
+    "operator-declared-as-member",
+    30073,
+    "operator '~decl' cannot be declared as a member; declare it as a global function that takes every operand as a parameter",
+    span { loc = "decl:Decl", message = "operator '~decl' cannot be declared as a member; declare it as a global function that takes every operand as a parameter" }
+)
+
+err(
     "cannot-specialize-generic",
     30075,
     "cannot specialize generic",
