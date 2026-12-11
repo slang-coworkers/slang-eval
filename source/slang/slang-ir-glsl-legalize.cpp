@@ -1062,6 +1062,14 @@ void createVarLayoutForLegalizedGlobalParam(
     IRVarLayout* varLayout = varLayoutBuilder.build();
     builder->addLayoutDecoration(globalParam, varLayout);
 
+    // `precise` on an aggregate applies to each of its members, so the leaf varying is
+    // precise when any node of its access chain is. The global varying replaces those
+    // declarations, so it carries the decoration for the emitters: the SPIR-V emitter
+    // propagates `NoContraction` from it, and the GLSL emitter declares a user-defined
+    // varying `precise`.
+    if (findDecorationOnAccessChain<IRPreciseDecoration>(outerParamInfo))
+        builder->addSimpleDecoration<IRPreciseDecoration>(globalParam);
+
     // Traverse the entire access chain for the current leaf var and see if
     // there are interpolation mode decorations along the way.
     // Make sure we respect the decoration on the inner most node.
@@ -1841,6 +1849,14 @@ ScalarizedVal createSimpleGLSLGlobalVarying(
             sharedGlobalArrayInfoForSystemValue = &context->systemNameToGlobalMap.getOrAddValue(
                 systemValueName,
                 freshGlobalArrayInfo);
+        }
+        else if (findDecorationOnAccessChain<IRPreciseDecoration>(outerParamInfo))
+        {
+            // The shared array was created, and decorated, for an earlier parameter, so a
+            // `precise` on this one is added here. Writing a precise element makes the whole
+            // array precise, which only forgoes fast math for its other elements.
+            builder->addSimpleDecoration<IRPreciseDecoration>(
+                sharedGlobalArrayInfoForSystemValue->globalParam);
         }
 
         // Based on the array index that is needed for this particular
