@@ -1,8 +1,8 @@
-//DIAGNOSTIC_TEST:SIMPLE(diag=CHECK):-lang hlsl -target spirv -no-codegen
+//DIAGNOSTIC_TEST:SIMPLE(diag=CHECK):-target spirv -no-codegen
 
 // Regression test for #10305.
 //
-// Instantiating an HLSL `class` type used to crash with a segfault
+// Instantiating a Slang `class` type used to crash with a segfault
 // (or an "unimplemented case in type layout" assertion in debug builds)
 // because `_createTypeLayout` had no handler for `ClassDecl`.
 
