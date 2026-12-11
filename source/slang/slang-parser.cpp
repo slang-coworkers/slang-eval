@@ -6440,7 +6440,7 @@ Stmt* Parser::ParseStatement(Stmt* parentStmt)
     return statement;
 }
 
-// Look ahead token, skipping all modifiers.
+// Look ahead token, skipping all modifiers, including bracketed attribute lists.
 bool lookAheadTokenAfterModifiers(Parser* parser, const char* token)
 {
     TokenReader tokenPreview = parser->tokenReader;
@@ -6448,6 +6448,11 @@ bool lookAheadTokenAfterModifiers(Parser* parser, const char* token)
     {
         if (tokenPreview.peekToken().getContent() == token)
             return true;
+        else if (tokenPreview.peekTokenType() == TokenType::LBracket)
+        {
+            SkipBalancedToken(&tokenPreview);
+            continue;
+        }
         else if (auto syntaxDecl = tryLookUpSyntaxDecl(parser, tokenPreview.peekToken().getName()))
         {
             if (syntaxDecl->syntaxClass.isSubClassOf<Modifier>())
