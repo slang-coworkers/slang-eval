@@ -2351,19 +2351,14 @@ struct SPIRVLegalizationContext : public SourceEmitterBase
             return;
         }
 
-        // A combined texture-sampler built from a separate texture and sampler is emitted as
-        // `OpSampledImage`, and SPIR-V lets only image instructions consume that result, so
-        // the debug variable keeps no value for it. The handle form is rewritten into
-        // `MakeCombinedTextureSampler` by this pass, possibly after this DebugValue is visited.
-        switch (inst->getValue()->getOp())
-        {
-        case kIROp_MakeCombinedTextureSampler:
-        case kIROp_MakeCombinedTextureSamplerFromHandle:
+        // SPIR-V lets only image instructions consume an `OpSampledImage` result, and a combined
+        // texture-sampler value can be one: we build it with `OpSampledImage` for descriptor
+        // heaps, and tools that split combined samplers rewrite each load of one into
+        // `OpSampledImage` for all of its users. The debug variable therefore keeps no value
+        // for a combined texture-sampler.
+        if (auto textureType = as<IRTextureTypeBase>(valueType);
+            textureType && textureType->isCombined())
             inst->removeAndDeallocate();
-            break;
-        default:
-            break;
-        }
     }
 
     List<IRInst*> m_instsToRemove;

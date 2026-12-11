@@ -1,11 +1,14 @@
+//TEST:SIMPLE(filecheck=CHECK): -target spirv -O0 -g2
+//TEST:SIMPLE(filecheck=CHECK): -target spirv -O1 -g2
 //TEST:SIMPLE(filecheck=CHECK): -target spirv -O0 -g2 -capability spvDescriptorHeapEXT
 //TEST:SIMPLE(filecheck=CHECK): -target spirv -O1 -g2 -capability spvDescriptorHeapEXT
 
-// Test debug values for opaque handle aliases loaded from descriptor handles
-// through the SPIR-V descriptor heap. The combined texture-sampler is built
-// with OpSampledImage, whose result SPIR-V lets only image instructions use,
-// so its alias gets a DebugLocalVariable but no DebugValue. The texture and
-// sampler aliases still get both.
+// Test debug values for opaque handle aliases loaded from descriptor handles.
+// The combined texture-sampler is an OpTypeSampledImage value, which may be
+// (descriptor heap) or may become (combined-sampler splitting) an
+// OpSampledImage result that SPIR-V lets only image instructions use, so its
+// alias gets a DebugLocalVariable but no DebugValue. The texture and sampler
+// aliases still get both.
 
 struct Params
 {
