@@ -5732,17 +5732,25 @@ Decl* Parser::ParseStruct()
     ReadToken("struct");
     FillPosition(rs);
 
-    // The `struct` keyword may optionally be followed by
-    // attributes that appertain to the struct declaration
-    // itself, and not to any variables declared using this
-    // type specifier.
-    //
-    // TODO: We don't yet correctly associate attributes with
-    // a variable decarlation vs. a struct type when a variable
-    // is declared with a struct type specified.
+    // In Slang, bracketed attributes of a struct belong in the modifier list
+    // before the `struct` keyword. A list after the keyword is an error in
+    // Slang 2026, and earlier language versions accept it with a deprecation
+    // warning so that existing code keeps compiling. HLSL defines the
+    // post-keyword placement (as in `struct [raypayload] Payload`), so we
+    // accept it silently in HLSL source. A term parsed outside of any module
+    // (a type name string given to the linkage) has no `currentModule`, and
+    // uses the legacy rules.
     //
     if (LookAheadToken(TokenType::LBracket))
     {
+        if (sourceLanguage == SourceLanguage::Slang)
+        {
+            auto loc = tokenReader.peekLoc();
+            if (currentModule && currentModule->languageVersion >= SLANG_LANGUAGE_VERSION_2026)
+                diagnose(Diagnostics::AttributeListAfterStructKeyword{.location = loc});
+            else
+                diagnose(Diagnostics::DeprecatedAttributeListAfterStructKeyword{.location = loc});
+        }
         Modifier** modifierLink = &rs->modifiers.first;
         ParseSquareBracketAttributes(this, &modifierLink);
     }

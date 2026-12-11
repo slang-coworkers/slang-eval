@@ -905,6 +905,20 @@ err(
 )
 
 err(
+    "attribute-list-after-struct-keyword",
+    20103,
+    "attribute list after 'struct' keyword",
+    span { loc = "location", message = "bracketed attributes of a struct must be placed before the 'struct' keyword" }
+)
+
+warning(
+    "deprecated-attribute-list-after-struct-keyword",
+    20104,
+    "deprecated attribute list after 'struct' keyword",
+    span { loc = "location", message = "placing bracketed attributes after the 'struct' keyword is deprecated and is an error in Slang 2026; place them before the 'struct' keyword" }
+)
+
+err(
     "decl-not-allowed",
     30102,
     "declaration not allowed here",
