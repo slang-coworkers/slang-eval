@@ -1309,6 +1309,16 @@ AttributeBase* SemanticsVisitor::checkAttribute(
     attr->loc = uncheckedAttr->loc;
     attr->attributeDecl = attrDecl;
 
+    // The parser attaches an implicit UnscopedEnumAttribute to a plain named
+    // `enum` when `-unscoped-enum` is in effect, so a user-written
+    // `[UnscopedEnum]` on the same declaration is redundant rather than
+    // conflicting; drop it so the two spellings do not trip the mutually
+    // exclusive modifier conflict check.
+    if (as<UnscopedEnumAttribute>(attr) && attrTarget->findModifier<UnscopedEnumAttribute>())
+    {
+        return nullptr;
+    }
+
     // We will start with checking steps that can be applied independent
     // of the concrete attribute type that was selected. These only need
     // us to look at the attribute declaration itself.
@@ -1491,6 +1501,10 @@ ASTNodeType getModifierConflictGroupKind(ASTNodeType modifierType)
     case ASTNodeType::PrivateModifier:
     case ASTNodeType::InternalModifier:
         return ASTNodeType::VisibilityModifier;
+
+    case ASTNodeType::EnumClassModifier:
+    case ASTNodeType::UnscopedEnumAttribute:
+        return ASTNodeType::EnumClassModifier;
 
     default:
         return ASTNodeType::NodeBase;
@@ -2286,6 +2300,28 @@ void SemanticsVisitor::checkModifiers(ModifiableSyntaxNode* syntaxNode)
 
         // Move along to the next modifier
         modifier = next;
+    }
+
+    // The scan above runs before unchecked attributes are rewritten into
+    // their checked classes, so it cannot classify a user-written
+    // `[UnscopedEnum]`. Re-scan the rewritten list for the enum scope
+    // conflict group, which the parser-attached `enum class` marker and the
+    // checked `[UnscopedEnum]` attribute share.
+    Dictionary<ASTNodeType, Modifier*> mapEnumScopeGroupToModifier;
+    for (modifier = resultModifiers; modifier; modifier = modifier->next)
+    {
+        if (getModifierConflictGroupKind(modifier->astNodeType) != ASTNodeType::EnumClassModifier)
+            continue;
+        Modifier* existingEnumScopeModifier = nullptr;
+        if (mapEnumScopeGroupToModifier.tryGetValue(
+                ASTNodeType::EnumClassModifier,
+                existingEnumScopeModifier))
+        {
+            getSink()->diagnose(Diagnostics::DuplicateModifier{
+                .existingModifier = existingEnumScopeModifier,
+                .modifier = modifier});
+        }
+        mapEnumScopeGroupToModifier[ASTNodeType::EnumClassModifier] = modifier;
     }
 
     // Whether we actually re-wrote anything or note, lets
