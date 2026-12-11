@@ -121,7 +121,7 @@ jobs:
             if [[ "$q" -eq 0 && "$p" -gt 0 ]]; then pass=$((pass+1)); echo "PASS $f"; else fail=$((fail+1)); echo "FAIL $f (passed=$p failed=$q)"; fi
           done
           echo "reference tests for $n: $pass passed, $fail failed of ${#files[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
-          if [[ "$fail" -gt 0 ]]; then grep -E "^(FAILED|passed|ignored) test:" reference-tests.log | head -40; exit 1; fi
+          if [[ "$fail" -gt 0 ]]; then grep -E "^(FAILED|passed|ignored) test:" reference-tests.log | head -40; echo "--- last lines of the slang-test output"; tail -n 30 reference-tests.log; exit 1; fi
 
       - name: Run the CPU test suite
         # Runs even when the reference tests fail, so the relaxed score can tell a fix whose only
