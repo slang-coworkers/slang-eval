@@ -2346,7 +2346,24 @@ struct SPIRVLegalizationContext : public SourceEmitterBase
 
         // Unsupported type, remove the DebugValue.
         if (!isSimpleDataType(valueType) && !isLeafUnstorableOpaqueHandleType(valueType))
+        {
             inst->removeAndDeallocate();
+            return;
+        }
+
+        // A combined texture-sampler built from a separate texture and sampler is emitted as
+        // `OpSampledImage`, and SPIR-V lets only image instructions consume that result, so
+        // the debug variable keeps no value for it. The handle form is rewritten into
+        // `MakeCombinedTextureSampler` by this pass, possibly after this DebugValue is visited.
+        switch (inst->getValue()->getOp())
+        {
+        case kIROp_MakeCombinedTextureSampler:
+        case kIROp_MakeCombinedTextureSamplerFromHandle:
+            inst->removeAndDeallocate();
+            break;
+        default:
+            break;
+        }
     }
 
     List<IRInst*> m_instsToRemove;
