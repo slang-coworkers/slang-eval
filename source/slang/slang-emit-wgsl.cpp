@@ -1634,6 +1634,25 @@ bool WGSLSourceEmitter::tryEmitInstExprImpl(IRInst* inst, const EmitOpInfo& inOu
 
             return true;
         }
+    case kIROp_Less:
+    case kIROp_Greater:
+    case kIROp_Leq:
+    case kIROp_Geq:
+        {
+            // WGSL template-list discovery reads an identifier followed by `<` as the start of a
+            // template list when a later `>` (or the `>` of `>=`) at the same parenthesis depth
+            // closes it, and a `,` does not end the candidate. Consider `bool2(a < b, a > b)`:
+            // emitted without parentheses, the text `a < b, a >` parses as a templated
+            // identifier. A `)` discards every candidate opened inside it, so we wrap each
+            // relational comparison in parentheses and its `<` or `>` cannot pair with one
+            // outside. `<=` neither opens nor closes a candidate, but we wrap it too so that all
+            // four relational operators follow one rule; `==` and `!=` contain no `<` or `>`.
+            // https://www.w3.org/TR/WGSL/#template-lists-sec
+            m_writer->emit("(");
+            defaultEmitInstExpr(inst, getInfo(EmitOp::General));
+            m_writer->emit(")");
+            return true;
+        }
     case kIROp_BitXor:
     case kIROp_BitOr:
     case kIROp_BitAnd:
