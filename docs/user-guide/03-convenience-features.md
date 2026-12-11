@@ -377,6 +377,37 @@ int test()
 
 Slang currently supports overloading the following operators: `+`, `-`, `*`, `/`, `%`, `&`, `|`, `<`, `>`, `<=`, `>=`, `==`, `!=`, unary `+`, unary `-`, `~`, and `!`. Please note that overloading the `&&` and `||` operators is not supported.
 
+An operator overload can also be declared as a member of a type or of an `extension`. An instance member operator takes its first operand as `this` and its remaining operands as parameters, so `a + b` calls `a.operator+(b)`. A `static` member operator takes every operand as a parameter and is found through the type of any operand. An operator expression considers the member operators of its operand types, including those of a generic `extension` whose constraints the operand types satisfy:
+
+```slang
+interface IAdd
+{
+    static This add(This left, This right);
+}
+
+extension float : IAdd
+{
+    static float add(float left, float right) { return left + right; }
+}
+
+struct Box<T>
+{
+    T value;
+}
+
+extension<T : IAdd> Box<T>
+{
+    Box<T> operator+(Box<T> other) { return { T.add(value, other.value) }; }
+}
+
+Box<float> test(Box<float> a, Box<float> b)
+{
+    return a + b; // calls the extension's operator+, because float conforms to IAdd.
+}
+```
+
+Overload resolution ranks member operators together with global operator functions, by the same rules as other overloaded functions.
+
 In addition, you can overload operator `()` as a member method:
 
 ```slang
