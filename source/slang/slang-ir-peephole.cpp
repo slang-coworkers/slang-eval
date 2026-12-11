@@ -1531,6 +1531,34 @@ struct PeepholeContext : InstPassBase
                                 }
                             }
                         }
+                        // The front end emits an array-to-array cast for arrays whose matrix
+                        // elements differ only in layout. An unspecified layout resolves to the
+                        // target's default layout, which can match the other side and make the
+                        // `emitCast` call above fold the cast away, so we expand the cast element
+                        // by element only once a target is known.
+                        else if (auto toArr = as<IRArrayType>(toType))
+                        {
+                            auto fromCountLit = as<IRIntLit>(fromArr->getElementCount());
+                            auto toCountLit = as<IRIntLit>(toArr->getElementCount());
+                            if (targetProgram && fromCountLit && toCountLit &&
+                                fromCountLit->getValue() == toCountLit->getValue())
+                            {
+                                List<IRInst*> elems;
+                                auto count = (UInt)fromCountLit->getValue();
+                                elems.setCount((Index)count);
+                                for (UInt i = 0; i < count; ++i)
+                                {
+                                    elems[(Index)i] = builder.emitCast(
+                                        toArr->getElementType(),
+                                        builder.emitElementExtract(val, i));
+                                }
+                                auto newInst =
+                                    builder.emitMakeArray(toType, count, elems.getBuffer());
+                                inst->replaceUsesWith(newInst);
+                                maybeRemoveOldInst(inst);
+                                changed = true;
+                            }
+                        }
                     }
                 }
             }
