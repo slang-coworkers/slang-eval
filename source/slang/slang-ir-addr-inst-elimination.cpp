@@ -181,6 +181,18 @@ struct AddressInstEliminationContext
                 case kIROp_GetOffsetPtr:
                     break;
                 default:
+                    if (auto atomic = as<IRAtomicOperation>(use->getUser()))
+                    {
+                        // An atomic operates on its memory in place through the address, so
+                        // the address has no value form to rewrite into, and we keep the use
+                        // as it is. Legal destinations are device and group-shared memory,
+                        // which SSA promotion does not apply to, and the atomic validation
+                        // after autodiff (`validateAtomicOperations`) diagnoses an atomic on
+                        // a local variable. The address can only be the pointer operand,
+                        // because `IAtomicable` admits only scalar value types.
+                        SLANG_ASSERT(use == atomic->getOperandUse(0));
+                        break;
+                    }
                     sink->diagnose(Diagnostics::UnsupportedUseOfLValueForAutoDiff{
                         .location = use->getUser()->sourceLoc,
                     });

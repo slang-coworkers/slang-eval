@@ -2725,6 +2725,7 @@ struct ForwardDiffTranslationContext
         case kIROp_RWStructuredBufferLoadStatus:
         case kIROp_RWStructuredBufferStore:
         case kIROp_RWStructuredBufferGetElementPtr:
+        case kIROp_GetEquivalentStructuredBuffer:
         case kIROp_NonUniformResourceIndex:
         case kIROp_IsType:
         case kIROp_StaticAssert:
@@ -2812,6 +2813,12 @@ struct ForwardDiffTranslationContext
             SLANG_UNEXPECTED("MakeExistentialWithRTTI inst is not expected in autodiff pass.");
             break;
         }
+
+        // Atomics operate on buffer, group-shared or texture memory, which carries no
+        // differential, so every atomic is a non-differentiable side effect of the primal
+        // computation, like a store to a buffer.
+        if (as<IRAtomicOperation>(origInst))
+            return translateNonDiffInst(builder, origInst);
 
         return InstPair(nullptr, nullptr);
     }
