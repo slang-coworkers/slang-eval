@@ -2354,9 +2354,18 @@ void sendRefreshRequests(JSONRPCConnection* connection)
     connection->sendCall(UnownedStringSlice("workspace/inlayHint/refresh"), JSONValue::makeInt(0));
 }
 
+// Return whether the client supplied a value for a configuration setting. A client answers each
+// `workspace/configuration` item it has no value for with `null`, and editors without a Slang
+// extension (Zed, for example) answer every item that way. We treat `null` like an absent value
+// and keep the current setting, because converting it would read as `false` or an empty string.
+static bool isConfigValueProvided(const JSONValue& value)
+{
+    return value.isValid() && value.getKind() != JSONValue::Kind::Null;
+}
+
 void LanguageServer::updatePredefinedMacros(const JSONValue& macros)
 {
-    if (macros.isValid())
+    if (isConfigValueProvided(macros))
     {
         auto container = m_connection->getContainer();
         JSONToNativeConverter converter(container, &m_typeMap, m_connection->getSink());
@@ -2373,7 +2382,7 @@ void LanguageServer::updatePredefinedMacros(const JSONValue& macros)
 
 void LanguageServer::updateSearchPaths(const JSONValue& value)
 {
-    if (value.isValid())
+    if (isConfigValueProvided(value))
     {
         auto container = m_connection->getContainer();
         JSONToNativeConverter converter(container, &m_typeMap, m_connection->getSink());
@@ -2390,7 +2399,7 @@ void LanguageServer::updateSearchPaths(const JSONValue& value)
 
 void LanguageServer::updateSearchInWorkspace(const JSONValue& value)
 {
-    if (value.isValid())
+    if (isConfigValueProvided(value))
     {
         auto container = m_connection->getContainer();
         JSONToNativeConverter converter(container, &m_typeMap, m_connection->getSink());
@@ -2407,7 +2416,7 @@ void LanguageServer::updateSearchInWorkspace(const JSONValue& value)
 
 void LanguageServer::updateCommitCharacters(const JSONValue& jsonValue)
 {
-    if (jsonValue.isValid())
+    if (isConfigValueProvided(jsonValue))
     {
         auto container = m_connection->getContainer();
         JSONToNativeConverter converter(container, &m_typeMap, m_connection->getSink());
@@ -2440,19 +2449,19 @@ void LanguageServer::updateFormattingOptions(
 {
     auto container = m_connection->getContainer();
     JSONToNativeConverter converter(container, &m_typeMap, m_connection->getSink());
-    if (enableFormatOnType.isValid())
+    if (isConfigValueProvided(enableFormatOnType))
         converter.convert(enableFormatOnType, &m_core.m_formatOptions.enableFormatOnType);
-    if (clangFormatLoc.isValid())
+    if (isConfigValueProvided(clangFormatLoc))
         converter.convert(clangFormatLoc, &m_core.m_formatOptions.clangFormatLocation);
-    if (clangFormatStyle.isValid())
+    if (isConfigValueProvided(clangFormatStyle))
         converter.convert(clangFormatStyle, &m_core.m_formatOptions.style);
-    if (clangFormatFallbackStyle.isValid())
+    if (isConfigValueProvided(clangFormatFallbackStyle))
         converter.convert(clangFormatFallbackStyle, &m_core.m_formatOptions.fallbackStyle);
-    if (allowLineBreakOnType.isValid())
+    if (isConfigValueProvided(allowLineBreakOnType))
         converter.convert(
             allowLineBreakOnType,
             &m_core.m_formatOptions.allowLineBreakInOnTypeFormatting);
-    if (allowLineBreakInRange.isValid())
+    if (isConfigValueProvided(allowLineBreakInRange))
         converter.convert(
             allowLineBreakInRange,
             &m_core.m_formatOptions.allowLineBreakInRangeFormatting);
@@ -2466,10 +2475,12 @@ void LanguageServer::updateInlayHintOptions(
 {
     auto container = m_connection->getContainer();
     JSONToNativeConverter converter(container, &m_typeMap, m_connection->getSink());
-    bool showDeducedType = false;
-    bool showParameterNames = false;
-    converter.convert(deducedTypes, &showDeducedType);
-    converter.convert(parameterNames, &showParameterNames);
+    bool showDeducedType = m_core.m_inlayHintOptions.showDeducedType;
+    bool showParameterNames = m_core.m_inlayHintOptions.showParameterNames;
+    if (isConfigValueProvided(deducedTypes))
+        converter.convert(deducedTypes, &showDeducedType);
+    if (isConfigValueProvided(parameterNames))
+        converter.convert(parameterNames, &showParameterNames);
     if (showDeducedType != m_core.m_inlayHintOptions.showDeducedType ||
         showParameterNames != m_core.m_inlayHintOptions.showParameterNames)
     {
@@ -2483,7 +2494,7 @@ void LanguageServer::updateInlayHintOptions(
 
 void LanguageServer::updateTraceOptions(const JSONValue& value)
 {
-    if (value.isValid())
+    if (isConfigValueProvided(value))
     {
         auto container = m_connection->getContainer();
         JSONToNativeConverter converter(container, &m_typeMap, m_connection->getSink());
@@ -2502,7 +2513,7 @@ void LanguageServer::updateTraceOptions(const JSONValue& value)
 
 void LanguageServer::updateWorkspaceFlavor(const JSONValue& value)
 {
-    if (value.isValid())
+    if (isConfigValueProvided(value))
     {
         auto container = m_connection->getContainer();
         JSONToNativeConverter converter(container, &m_typeMap, m_connection->getSink());
@@ -2529,10 +2540,11 @@ void LanguageServer::updateWorkspaceFlavor(const JSONValue& value)
 // uses, store it on the workspace, and refresh open documents if it changed. An empty value clears
 // the setting (UNKNOWN, compiler default); an unrecognized non-empty value is logged and the
 // previously configured version is left in place, so a typo does not silently disable a working
-// configuration.
+// configuration. A null value, which a client sends when it has no setting, also leaves it in
+// place.
 void LanguageServer::updatePredefinedLanguageVersion(const JSONValue& value)
 {
-    if (value.isValid())
+    if (isConfigValueProvided(value))
     {
         auto container = m_connection->getContainer();
         JSONToNativeConverter converter(container, &m_typeMap, m_connection->getSink());
