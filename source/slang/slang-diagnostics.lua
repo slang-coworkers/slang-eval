@@ -3257,10 +3257,10 @@ err(
 )
 
 err(
-    "removed-since-bad-version",
+    "since-language-version-out-of-range",
     31209,
-    "'RemovedSince' argument 'version' is outside allowed range",
-    span { loc = "location", message = "valid range: [~minVersion:Int, ~maxVersion:Int]" }
+    "'~attrName:Name' argument 'version' is outside allowed range",
+    span { loc = "attr:Modifier", message = "valid range: [~minVersion:Int, ~maxVersion:Int]" }
 )
 
 -- 3121x - Derivative group requirements
@@ -3436,6 +3436,13 @@ warning(
     31232,
     "use of deprecated [format(...)] attribute",
     span { loc = "location", message = "[format(...)] has been deprecated; use explicit texture storage types such as `RWTexture2D<RGBA8Unorm>` instead. See https://docs.shader-slang.org/en/latest/external/slang/docs/user-guide/02-conventional-features.html#texture-types" }
+)
+
+warning(
+    "deprecated-since-usage",
+    31233,
+    "use of deprecated declaration",
+    span { loc = "location", message = "~decl:Decl has been deprecated since language version '~sinceVersion:Int': ~message" }
 )
 
 -- Enums (320xx)

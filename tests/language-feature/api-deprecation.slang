@@ -73,8 +73,20 @@ typealias DeprecatedTypeDef = int;
 [deprecated("This enum is deprecated")]
 enum DeprecatedEnum
 {
-    DeprecatedValue, // note: enum values cannot be decorated with attributes
+    DeprecatedValue,
 };
+
+struct PlainStruct
+{
+}
+
+[deprecated("This extension is deprecated")]
+extension PlainStruct
+{
+    void deprecatedExtensionMember()
+    {
+    }
+}
 
 [numthreads(1,1,1)]
 void main(uint3 threadId : SV_DispatchThreadID)
@@ -120,4 +132,11 @@ void main(uint3 threadId : SV_DispatchThreadID)
     var ev = DeprecatedEnum.DeprecatedValue;
 //CHECK:     ^^^^^^^^^^^^^^ use of deprecated declaration
 //CHECK:     ^^^^^^^^^^^^^^ DeprecatedEnum has been deprecated: This enum is deprecated
+
+    PlainStruct p;
+    p.deprecatedExtensionMember();
+/*CHECK:
+      ^^^^^^^^^^^^^^^^^^^^^^^^^ use of deprecated declaration
+      ^^^^^^^^^^^^^^^^^^^^^^^^^ deprecatedExtensionMember has been deprecated: This extension is deprecated
+*/
 }

@@ -2113,15 +2113,36 @@ class DeprecatedAttribute : public Attribute
     FIDDLE() String message;
 };
 
-/// A `[RemovedSince(languageVersion, "message")]` attribute indicates that the
-/// target has been removed starting from the specified language version.
+/// An attribute of the form `[Name(languageVersion, "message")]` that changes how uses of
+/// its target are diagnosed, starting from the specified language version.
 ///
-FIDDLE()
-class RemovedSinceAttribute : public Attribute
+/// A use is affected when the module that contains the use has a language version of at
+/// least `sinceVersion`.
+///
+FIDDLE(abstract)
+class SinceLanguageVersionAttribute : public Attribute
 {
     FIDDLE(...)
     FIDDLE() int32_t sinceVersion;
     FIDDLE() String message;
+};
+
+/// A `[DeprecatedSince(languageVersion, "message")]` attribute indicates that the
+/// target is deprecated starting from the specified language version.
+///
+FIDDLE()
+class DeprecatedSinceAttribute : public SinceLanguageVersionAttribute
+{
+    FIDDLE(...)
+};
+
+/// A `[RemovedSince(languageVersion, "message")]` attribute indicates that the
+/// target has been removed starting from the specified language version.
+///
+FIDDLE()
+class RemovedSinceAttribute : public SinceLanguageVersionAttribute
+{
+    FIDDLE(...)
 };
 
 FIDDLE()

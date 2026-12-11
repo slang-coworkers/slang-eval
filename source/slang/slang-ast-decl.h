@@ -524,6 +524,18 @@ class EnumCaseDecl : public Decl
     FIDDLE() IntVal* tagVal = nullptr;
 };
 
+/// An immutable alias through which code refers to a case of an unscoped enum by its bare name.
+///
+/// For `[UnscopedEnum] enum Fruit { Orange, Apple }`, the alias `Apple` stands for `Fruit.Apple`.
+FIDDLE()
+class UnscopedEnumCaseAliasDecl : public LetDecl
+{
+    FIDDLE(...)
+
+    /// The case that the alias stands for. It is never null.
+    FIDDLE() EnumCaseDecl* enumCase = nullptr;
+};
+
 // A member of InterfaceDecl representing the abstract ThisType.
 FIDDLE()
 class ThisTypeDecl : public AggTypeDecl
