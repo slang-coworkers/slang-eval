@@ -3341,6 +3341,127 @@ void SemanticsVisitor::AddOverloadCandidates(Expr* funcExpr, OverloadResolveCont
     }
 }
 
+// Give `context` the shape of a call to an instance member operator: `receiver` binds the implicit
+// `this`, and `explicitArgs` holds the remaining operands. Candidate checking and completion of
+// such a call both use this shape, so they agree on which operand is which argument.
+static void setInstanceMemberOperatorCallShape(
+    SemanticsVisitor::OverloadResolveContext& context,
+    Expr* receiver,
+    List<Expr*>& explicitArgs)
+{
+    context.baseExpr = receiver;
+    context.args = &explicitArgs;
+    context.argCount = explicitArgs.getCount();
+}
+
+// Add to `context` the member operators that the operator expression `expr` can call, found by
+// looking up the operator name as a member of the operand types. Lexical lookup of the operator
+// name reaches the members of a type only from inside that type, so this step is what makes an
+// operator declared in a type or an `extension` usable on that type.
+//
+// Consider this example:
+//
+//     extension<T : IAdd> Box<T> { Box<T> operator+(Box<T> other) { ... } }
+//     Box<float> c = a + b;
+//
+// Member lookup on `Box<float>` applies the extension only if `float` conforms to `IAdd`, so the
+// extension's constraints are solved for the concrete operand type, and `a + b` resolves to
+// `a.operator+(b)`.
+//
+// A static member operator takes every operand as an argument, like a free function, so we look
+// it up through the type of each operand. An instance member operator binds the first operand as
+// `this` and takes the remaining operands as arguments. We check those candidates in a context
+// with that shape and then rank them together with the other candidates.
+void SemanticsVisitor::addMemberOperatorOverloadCandidates(
+    OperatorExpr* expr,
+    OverloadResolveContext& context)
+{
+    // The callee of an operator expression is the checked reference to the operator name: the
+    // overload set or the single declaration that lexical lookup found.
+    Name* operatorName = nullptr;
+    LookupResult lexicalResult;
+    if (auto overloadedExpr = as<OverloadedExpr>(expr->functionExpr))
+    {
+        operatorName = overloadedExpr->name;
+        lexicalResult = overloadedExpr->lookupResult2;
+    }
+    else if (auto declRefExpr = as<DeclRefExpr>(expr->functionExpr))
+    {
+        operatorName = declRefExpr->name;
+        AddToLookupResult(lexicalResult, LookupResultItem(declRefExpr->declRef));
+    }
+    SLANG_RELEASE_ASSERT(operatorName);
+
+    List<LookupResultItem> staticMembers;
+    List<LookupResultItem> instanceMembers;
+    for (Index operandIndex = 0; operandIndex < expr->arguments.getCount(); ++operandIndex)
+    {
+        // Lookup does not dereference a pointer-like operand: `p + 1` on a `Ptr<S>` is pointer
+        // arithmetic and must not reach the operators of `S`.
+        LookupResult members = lookUpMember(
+            m_astBuilder,
+            this,
+            operatorName,
+            expr->arguments[operandIndex]->type.type,
+            m_outerScope,
+            LookupMask::Default,
+            LookupOptions::NoDeref);
+        for (auto item : members)
+        {
+            if (isEffectivelyStatic(maybeGetInner(item.declRef.getDecl())))
+                staticMembers.add(item);
+            else if (operandIndex == 0)
+                instanceMembers.add(item);
+        }
+    }
+
+    if (staticMembers.getCount() != 0)
+    {
+        // A static member that lexical lookup also found (from inside its own type), or that the
+        // types of two operands share, is one candidate, so it is added once.
+        HashSet<DeclRef<Decl>> addedStaticMembers;
+        for (auto item : lexicalResult)
+            addedStaticMembers.add(item.declRef);
+        for (auto item : staticMembers)
+        {
+            if (addedStaticMembers.add(item.declRef))
+                AddDeclRefOverloadCandidates(item, context, kConversionCost_None);
+        }
+    }
+
+    if (instanceMembers.getCount() == 0)
+        return;
+
+    // An instance member that lexical lookup also found has the implicit `this` of the enclosing
+    // method as its receiver, not the first operand, so it remains a separate candidate.
+    List<Expr*> explicitArgs;
+    for (Index operandIndex = 1; operandIndex < expr->arguments.getCount(); ++operandIndex)
+        explicitArgs.add(expr->arguments[operandIndex]);
+
+    OverloadResolveContext instanceContext;
+    instanceContext.loc = context.loc;
+    instanceContext.originalExpr = context.originalExpr;
+    instanceContext.funcLoc = context.funcLoc;
+    instanceContext.sourceScope = context.sourceScope;
+    instanceContext.disallowNestedConversions = context.disallowNestedConversions;
+    instanceContext.mode = context.mode;
+    setInstanceMemberOperatorCallShape(instanceContext, expr->arguments[0], explicitArgs);
+    for (auto item : instanceMembers)
+        AddDeclRefOverloadCandidates(item, instanceContext, kConversionCost_None);
+
+    List<OverloadCandidate> instanceCandidates = instanceContext.bestCandidates;
+    if (instanceContext.bestCandidate)
+        instanceCandidates.add(*instanceContext.bestCandidate);
+    for (auto& candidate : instanceCandidates)
+    {
+        candidate.bindsFirstOperandToThis = true;
+        // Report a mismatched argument by its position among all the operands.
+        if (candidate.argMismatchArgIndex >= 0)
+            candidate.argMismatchArgIndex++;
+        AddOverloadCandidateInner(context, candidate);
+    }
+}
+
 void SemanticsVisitor::AddHigherOrderOverloadCandidates(
     Expr* funcExpr,
     OverloadResolveContext& context,
@@ -3570,6 +3691,8 @@ Expr* SemanticsVisitor::ResolveInvoke(InvokeExpr* expr)
     if (!context.bestCandidate && !typeOverloadChecked)
     {
         AddOverloadCandidates(funcExpr, context);
+        if (as<InfixExpr>(expr) || as<PrefixExpr>(expr) || as<PostfixExpr>(expr))
+            addMemberOperatorOverloadCandidates(as<OperatorExpr>(expr), context);
     }
 
     tryResolveOverloadUsingLegacyGenericParameterCountFallback(context, expr->loc, getSink());
@@ -3863,6 +3986,32 @@ Expr* SemanticsVisitor::ResolveInvoke(InvokeExpr* expr)
         // applicable in the end.
         // We will report errors for this one candidate, then, to give
         // the user the most help we can.
+        if (context.bestCandidate->bindsFirstOperandToThis)
+        {
+            // Fixity is a property of the operator expression, which the member call built below
+            // no longer records, so a candidate that got past the arity check is checked against
+            // the operator expression first.
+            if (context.bestCandidate->status >= OverloadCandidate::Status::ArityChecked)
+            {
+                context.mode = OverloadResolveContext::Mode::ForReal;
+                if (!TryCheckOverloadCandidateFixity(context, *context.bestCandidate))
+                    return CreateErrorExpr(expr);
+            }
+
+            // An instance member operator is completed as the member call it stands for, so
+            // `a + b` becomes the same expression as `a.operator+(b)`. The rest of this branch
+            // then works on that call, whose arguments line up with the member's parameters.
+            auto memberCall = m_astBuilder->create<InvokeExpr>();
+            memberCall->loc = expr->loc;
+            memberCall->functionExpr = expr->functionExpr;
+            memberCall->originalFunctionExpr = expr->originalFunctionExpr;
+            for (Index operandIndex = 1; operandIndex < expr->arguments.getCount(); ++operandIndex)
+                memberCall->arguments.add(expr->arguments[operandIndex]);
+            context.originalExpr = memberCall;
+            setInstanceMemberOperatorCallShape(context, expr->arguments[0], memberCall->arguments);
+            expr = memberCall;
+        }
+
         // Now that we have resolved the overload candidate, we need to undo an
         // `openExistential` operation that was applied to `out` arguments.
         //
