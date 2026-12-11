@@ -8351,11 +8351,11 @@ struct SPIRVEmitContext : public SourceEmitterBase, public SPIRVEmitSharedContex
         // stride, which is not expressible in spirv_asm blocks
         auto arrayType = cast<IRArrayTypeBase>(bufType->getFields().getFirst()->getFieldType());
 
-        // The element type should have a `SizeAndAlignment` decoration created during lowering.
-        auto sizeDecor =
-            arrayType->getElementType()->findDecoration<IRSizeAndAlignmentDecoration>();
-        SLANG_ASSERT(sizeDecor);
-        const auto stride = align(sizeDecor->getSize(), (int)sizeDecor->getAlignment());
+        // We report that explicit stride, which is also the `ArrayStride` of the emitted
+        // runtime array, so the reported stride always matches the buffer's memory.
+        auto strideInst = arrayType->getArrayStride();
+        SLANG_ASSERT(strideInst);
+        const auto stride = getIntVal(strideInst);
 
         auto strideOperand = emitIntConstant(stride, builder.getUIntType());
         auto result =
