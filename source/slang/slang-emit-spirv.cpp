@@ -10567,15 +10567,22 @@ struct SPIRVEmitContext : public SourceEmitterBase, public SPIRVEmitSharedContex
                 workList.add(inst);
         };
 
-        // Seed from every `precise`-decorated value inside a function body, then walk backward
-        // to a fixpoint. Propagation stays within a function: a value computed in a callee is
-        // reached only if that callee is inlined before emit. Making a called function's body
-        // precise for one precise call site -- without penalizing its other, non-precise
-        // callers -- would require specializing the callee, which is out of scope here. (A
-        // `precise` global variable is likewise not covered: by the time the SPIR-V emitter
-        // runs, its decoration is no longer reachable from the module's global insts.)
+        // Seed from every `precise`-decorated inst, then walk backward to a fixpoint. A seed
+        // is inside a function body or at global scope. A global seed contributes when it is
+        // a variable -- a global varying that entry-point legalization created for a
+        // `precise` output, or a `precise` static global -- because the walk follows the
+        // values that function bodies store into a pointer. (A static global whose stored
+        // value an earlier pass forwarded to its loads is gone by now, and its decoration
+        // with it.) Propagation otherwise stays within a function: a value computed in a
+        // callee is reached only if that callee is inlined before emit. Making a called
+        // function's body precise for one precise call site -- without penalizing its other,
+        // non-precise callers -- would require specializing the callee, which is out of
+        // scope here.
         for (auto globalInst : m_irModule->getGlobalInsts())
         {
+            if (globalInst->findDecoration<IRPreciseDecoration>())
+                enqueue(globalInst);
+
             auto func = as<IRGlobalValueWithCode>(globalInst);
             if (!func)
                 continue;
