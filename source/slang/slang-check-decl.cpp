@@ -16234,15 +16234,11 @@ void SemanticsDeclHeaderVisitor::diagnoseOperatorDeclaredAsMember(CallableDecl* 
 //     A operator-(A a) { A na = { -a.x }; return na; }
 //     A foo(A a) { return -a; }   // prefix `-a` must find `operator-(A)`
 //
-// A unary operator consumes exactly one operand. The operand is the single
-// explicit parameter for a free-function operator, but for an instance-method
-// operator (a member of an aggregate or an `extension`) the operand is the
-// implicit `this`, so the explicit parameter list is empty. We must account for
-// `this`: otherwise a binary instance-method operator such as
-// `extension T { T operator-(T rhs) }` (one explicit parameter plus `this`)
-// would be wrongly tagged prefix, and binary `a - b` would stop resolving to it.
-// Inference also respects an explicit `__prefix`/`__postfix` if the user wrote
-// one.
+// A unary operator consumes exactly one operand, which is the single parameter of
+// the operator function. Operators are global functions
+// (`diagnoseOperatorDeclaredAsMember` rejects a member operator), so there is no
+// implicit `this` operand to account for. Inference also respects an explicit
+// `__prefix`/`__postfix` if the user wrote one.
 void SemanticsDeclHeaderVisitor::maybeInferPrefixModifierForOperator(CallableDecl* decl)
 {
     if (!isPrefixOperatorName(decl->getName()))
@@ -16252,14 +16248,7 @@ void SemanticsDeclHeaderVisitor::maybeInferPrefixModifierForOperator(CallableDec
     if (decl->findModifier<PrefixModifier>() || decl->findModifier<PostfixModifier>())
         return;
 
-    // Use `getParentAggTypeDeclBase` (which walks past any enclosing
-    // `GenericDecl`) rather than inspecting `decl->parentDecl` directly, so a
-    // generic member/extension operator is still recognized as an instance
-    // method; `isEffectivelyStatic` performs the same generic unwrapping.
-    const bool isInstanceMethod =
-        getParentAggTypeDeclBase(decl) != nullptr && !isEffectivelyStatic(decl);
-    const Count unaryParamCount = isInstanceMethod ? 0 : 1;
-    if (decl->getParameters().getCount() != unaryParamCount)
+    if (decl->getParameters().getCount() != 1)
         return;
 
     auto prefixModifier = m_astBuilder->create<PrefixModifier>();
