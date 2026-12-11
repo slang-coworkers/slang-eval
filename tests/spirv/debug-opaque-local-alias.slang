@@ -39,8 +39,7 @@ void debugResourceAliases(uint3 threadId : SV_DispatchThreadID)
 // CHECK-DAG: [[SAMPLER:%[A-Za-z_0-9]+]] = OpExtInst %void {{.*}} DebugLocalVariable [[SAMPLER_NAME]]
 // CHECK-DAG: [[LET_TEX:%[A-Za-z_0-9]+]] = OpExtInst %void {{.*}} DebugLocalVariable [[LET_TEX_NAME]]
 
-// Each alias's DebugValue refers to the handle loaded from the global resource.
-// CHECK: [[TEX_VALUE:%[0-9]+]] = OpLoad %{{[0-9]+}} %inputTexture
+// CHECK:[[TEX_VALUE:%[0-9]+]] = OpLoad %{{[0-9]+}} %inputTexture
 // CHECK-NEXT: DebugValue [[TEX]] [[TEX_VALUE]]
 // CHECK: [[SAMPLER_VALUE:%[0-9]+]] = OpLoad %{{[0-9]+}} %inputSampler
 // CHECK-NEXT: DebugValue [[SAMPLER]] [[SAMPLER_VALUE]]
@@ -55,7 +54,6 @@ void debugResourceAliases(uint3 threadId : SV_DispatchThreadID)
 // NO_BACKING-NOT: DebugDeclare %letTextureAlias
 // NO_BACKING: OpFunctionEnd
 
-// The optimizer keeps the debug records for the aliases.
 // OPT-DAG: [[OPT_TEX_NAME:%[0-9]+]] = OpString "textureAlias"
 // OPT-DAG: [[OPT_SAMPLER_NAME:%[0-9]+]] = OpString "samplerAlias"
 // OPT-DAG: [[OPT_TEX:%[A-Za-z_0-9]+]] = OpExtInst %void {{.*}} DebugLocalVariable [[OPT_TEX_NAME]]
