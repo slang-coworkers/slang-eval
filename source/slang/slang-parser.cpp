@@ -2991,7 +2991,15 @@ static Expr* tryParseGenericApp(Parser* parser, Expr* base)
         // If we have access to a semantic visitor, we can check the base
         // and see if it refers to a generic.
         auto checkedBase = parser->semanticsVisitor->CheckTerm(base);
-        if (auto declRefExpr = as<DeclRefExpr>(checkedBase))
+
+        // Checking can wrap the result in `LetExpr` bindings for temporaries it
+        // introduces, such as the opened existential in `makeFoo().value`, so
+        // what the base refers to is the innermost body.
+        Expr* unwrappedBase = checkedBase;
+        while (auto letExpr = as<LetExpr>(unwrappedBase))
+            unwrappedBase = letExpr->body;
+
+        if (auto declRefExpr = as<DeclRefExpr>(unwrappedBase))
         {
             if (declRefExpr->declRef.is<GenericDecl>())
             {
@@ -3014,7 +3022,7 @@ static Expr* tryParseGenericApp(Parser* parser, Expr* base)
                 baseKind = BaseGenericKind::NonGeneric;
             }
         }
-        else if (auto overloadedExpr = as<OverloadedExpr>(checkedBase))
+        else if (auto overloadedExpr = as<OverloadedExpr>(unwrappedBase))
         {
             baseKind = BaseGenericKind::NonGeneric;
             for (auto candidate : overloadedExpr->lookupResult2)
@@ -3028,9 +3036,23 @@ static Expr* tryParseGenericApp(Parser* parser, Expr* base)
                 }
             }
         }
+        else if (as<SwizzleExpr>(unwrappedBase) || as<MatrixSwizzleExpr>(unwrappedBase))
+        {
+            // A member access such as `uv.y` on a scalar, vector, matrix or tuple
+            // checks to a swizzle, which selects components of a value and can
+            // never name a generic.
+            baseKind = BaseGenericKind::NonGeneric;
+        }
 
-        if (as<MemberExpr>(base) &&
-            (as<DeclRefExpr>(checkedBase) || as<OverloadedExpr>(checkedBase)))
+        // Checking a member access rewrites its base in place (for `pv->x`, it
+        // inserts the dereference), so once the checked form has decided the
+        // parse, we keep that form rather than have the original node checked
+        // a second time. A generic base wrapped in bindings is the exception:
+        // checking a generic application expects its function to be the
+        // declaration reference itself, so that base is checked again in context.
+        bool isWrappedGeneric =
+            baseKind == BaseGenericKind::Generic && unwrappedBase != checkedBase;
+        if (as<MemberExpr>(base) && baseKind != BaseGenericKind::Unknown && !isWrappedGeneric)
         {
             base = checkedBase;
         }
