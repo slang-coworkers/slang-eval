@@ -1392,8 +1392,14 @@ bool SemanticsVisitor::_coerceInitializerList(
     }
 
     // We will fall back to the legacy logic of initialize list.
+    //
+    // A caller that passes a null `outToExpr` only probes whether the coercion is possible, so
+    // the reader reports to a sink that we discard.
+    DiagnosticSink probeSink(getSourceManager(), nullptr);
+    SemanticsVisitor probeVisitor(withSink(&probeSink));
+    SemanticsVisitor& reader = outToExpr ? *this : probeVisitor;
     Expr* outInitListExpr = nullptr;
-    if (!_readAggregateValueFromInitializerList(
+    if (!reader._readAggregateValueFromInitializerList(
             toType,
             &outInitListExpr,
             fromInitializerListExpr,
@@ -2873,6 +2879,11 @@ bool SemanticsVisitor::canCoerce(
     // As an optimization, we will maintain a cache of conversion results
     // for basic types such as scalars and vectors.
     //
+    // Whether an initializer list converts to `toType` depends on the
+    // arguments in the list, not only on its type, so we neither read
+    // nor fill the per-module cache for it.
+    //
+    bool isCacheable = !as<InitializerListType>(fromType.type);
 
     bool shouldAddToGlobalCache = false;
     ConversionCost cost;
@@ -2896,7 +2907,8 @@ bool SemanticsVisitor::canCoerce(
 
     // If this type pair isn't covered by the global cache, use
     // the cache that is local to the module.
-    if (getShared()->m_typeConversionCostCache.tryGetValue(TypePair{toType, fromType.type}, cost))
+    if (isCacheable &&
+        getShared()->m_typeConversionCostCache.tryGetValue(TypePair{toType, fromType.type}, cost))
     {
         if (outCost)
             *outCost = cost;
@@ -2907,9 +2919,12 @@ bool SemanticsVisitor::canCoerce(
     // Store "impossible" to conversion cost cache to prevent infinite recursion in case
     // checking for coercion between toType and fromType requires checking itself again via
     // extensions/overloads.
-    getShared()->m_typeConversionCostCache.add(
-        TypePair{toType, fromType.type},
-        kConversionCost_Impossible);
+    if (isCacheable)
+    {
+        getShared()->m_typeConversionCostCache.add(
+            TypePair{toType, fromType.type},
+            kConversionCost_Impossible);
+    }
 
     // If there was no suitable entry in the cache,
     // then we fall back to the general-purpose
@@ -2940,7 +2955,7 @@ bool SemanticsVisitor::canCoerce(
         typeCheckingCache->conversionCostCache[cacheKey] = cost;
         getShared()->m_typeConversionCostCache.remove(TypePair{toType, fromType.type});
     }
-    else
+    else if (isCacheable)
     {
         getShared()->m_typeConversionCostCache[TypePair{toType, fromType.type}] = cost;
     }
