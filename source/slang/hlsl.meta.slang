@@ -27413,6 +27413,8 @@ const DynamicResourceTypeInfo kDynamicResourceCastableTypes[] = {
     { "ConstantBuffer<T, L>", "ConstantBuffer", "General", "Read" },
     { "TextureBuffer<T>", "UniformTexelBuffer", "General", "Read" },
     { "RaytracingAccelerationStructure", "AccelerationStructure", "General", "Read" },
+    // An input attachment is a read-only image descriptor, so it shares the `Texture` kind.
+    { "__SubpassImpl<T, isMS>", "Texture", "General", "Read" },
 };
 
 for (auto type : kDynamicResourceCastableTypes) {
@@ -27425,6 +27427,8 @@ for (auto type : kDynamicResourceCastableTypes) {
     auto untypedHandleIndexFn = isSampler ? "__getUntypedSamplerHandleIndex" : "__getUntypedResourceHandleIndex";
     if (strstr(typeName, "<T, L>"))
         sb << "__generic<T, L : IBufferDataLayout>\n";
+    else if (strstr(typeName, "<T, isMS>"))
+        sb << "__generic<T, let isMS : int>\n";
     else if (strstr(typeName, "<T>"))
         sb << "__generic<T>\n";
 $}
