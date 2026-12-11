@@ -7777,9 +7777,9 @@ Expr* SemanticsExprVisitor::visitTryExpr(TryExpr* expr)
     }
 
     // We read the callee's error type from its resolved `FuncType`, which every kind of callable
-    // (a function, a constructor, a subscript accessor) has, and which carries the error type of
-    // a generic callee as substituted for this call site. `CheckInvokeExprWithCheckedOperands`
-    // reads the same type when it requires `try` on a call that throws.
+    // (a function, a constructor, a subscript) has, and which carries the error type of a generic
+    // callee as substituted for this call site. `CheckInvokeExprWithCheckedOperands` reads the
+    // same type when it requires `try` on a call that throws.
     auto calleeDecl = callee->declRef.getDecl();
     auto calleeErrorType = calleeType->getErrorType();
     if (calleeErrorType->equals(m_astBuilder->getBottomType()))
