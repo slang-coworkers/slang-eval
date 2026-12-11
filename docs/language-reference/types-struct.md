@@ -55,9 +55,10 @@ Member list:
   - *`subscript-op-decl`* is a [subscript operator declaration](#subscript-op).
   - *`function-call-op-decl`* is a [function call operator declaration](#function-call-op).
 
-> ⚠️ **Warning:** `Slangc` currently accepts bracketed attributes right after the **`'struct'`** keyword. This
-> is deprecated syntax and expected to be removed. Bracketed attributes should be added in *`modifier-list`*,
-> instead. ([Issue #9691](https://github.com/shader-slang/slang/issues/9691))
+> ⚠️ **Warning:** Bracketed attributes of a structure are part of *`modifier-list`* and precede the
+> **`'struct'`** keyword, as in `[raypayload] struct Payload { ... }`. A bracketed attribute list after the
+> **`'struct'`** keyword is deprecated: language versions prior to Slang 2026 accept it with a warning, and Slang
+> 2026 and later report an error. HLSL source files keep the HLSL placement `struct [raypayload] Payload`.
 
 
 ## Description
