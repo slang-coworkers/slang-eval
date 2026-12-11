@@ -11635,7 +11635,6 @@ static bool _incrementEnumerator(IntegerLiteralValue& value, BaseType baseType, 
 {
     const BaseTypeInfo& info = BaseTypeInfo::getInfo(baseType);
 
-    // calculate the mask of significant bits for the type
     uint64_t mask;
     unsigned significantBits;
 
@@ -11645,7 +11644,6 @@ static bool _incrementEnumerator(IntegerLiteralValue& value, BaseType baseType, 
     }
     else
     {
-        // generic numeric types
         significantBits = (8U * info.sizeInBytes);
     }
 
@@ -11661,7 +11659,7 @@ static bool _incrementEnumerator(IntegerLiteralValue& value, BaseType baseType, 
             return false;
         }
 
-        // now shift left and detect overflow (note: correctness requires C++20)
+        // the left shift relies on C++20 signed-shift semantics
         value = (value << 1) & mask;
         if (value == 0)
         {
@@ -11673,17 +11671,17 @@ static bool _incrementEnumerator(IntegerLiteralValue& value, BaseType baseType, 
     }
     else
     {
-        // detect overflow
         if (info.flags & BaseTypeInfo::Flag::Signed)
         {
+            // Wrap into the tag type's range by shifting the excess bits out and
+            // arithmetic-shifting them back in; shifting a negative value left is
+            // only well-defined since C++20.
             unsigned excessBits = 64U - significantBits;
             int64_t currentValue = value;
 
-            // do sign extension (note: correctness requires C++20)
             currentValue <<= excessBits;
             currentValue >>= excessBits;
 
-            // increment and do sign extension (note: correctness requires C++20)
             int64_t nextValue = static_cast<uint64_t>(currentValue) + 1;
             nextValue <<= excessBits;
             nextValue >>= excessBits;
@@ -11803,7 +11801,7 @@ void SemanticsDeclBodyVisitor::visitEnumDecl(EnumDecl* decl)
             caseDecl->tagVal = m_astBuilder->getIntVal(enumType, defaultTag);
         }
 
-        // compute the next default tag value with the info whether it overflowed
+        // derive the next default tag value, tracking whether it wrapped
         defaultTagWrappedAround = _incrementEnumerator(defaultTag, tagBaseType, isEnumFlags);
     }
 }
