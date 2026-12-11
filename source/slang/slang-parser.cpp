@@ -216,6 +216,8 @@ public:
 
     void parseSourceFile(ContainerDecl* parentDecl);
     Decl* ParseStruct();
+    // Parse the rest of a struct-like declaration into `rs`, after its introducing keyword.
+    Decl* parseStructAfterKeyword(StructDecl* rs);
     ClassDecl* ParseClass();
     Decl* ParseGLSLInterfaceBlock();
     Stmt* ParseStatement(
@@ -6615,6 +6617,11 @@ Decl* Parser::ParseStruct()
 {
     StructDecl* rs = astBuilder->create<StructDecl>();
     ReadToken("struct");
+    return parseStructAfterKeyword(rs);
+}
+
+Decl* Parser::parseStructAfterKeyword(StructDecl* rs)
+{
     FillPosition(rs);
 
     if (LookAheadToken(TokenType::LBracket))
