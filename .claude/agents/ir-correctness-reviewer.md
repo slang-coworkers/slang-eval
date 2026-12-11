@@ -43,7 +43,7 @@ Read `tmp/pr-diff.patch` and `tmp/pr-files.txt`. Then read each changed file in 
 
 - Changes to type checking or coercion in `slang-check-*.cpp`
 - Type legalization in `slang-ir-spirv-legalize.cpp`, `slang-legalize-types.h`, `slang-ir-lower-buffer-element-type.cpp`
-- Generic specialization: `lowerGenerics()`, `specializeIRForEntryPoint()` — witness tables correctly synthesized
+- Generic specialization: `specializeModule()` (which drives the type-flow dynamic-dispatch pass `specializeDynamicInsts()`), `specializeIRForEntryPoint()`, and the dynamic-dispatch lowering that follows in `slang-ir-lower-dynamic-dispatch-insts.cpp` (`lowerTaggedUnionTypes()`, `lowerExistentials()`) — witness tables correctly synthesized
 
 ### 4. Check New IR Instructions
 
