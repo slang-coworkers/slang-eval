@@ -2816,6 +2816,14 @@ struct IRDebugFunction : IRInst
     IRInst* getCol() { return getOperand(2); }
     IRInst* getFile() { return getOperand(3); }
     IRInst* getDebugType() { return getOperand(4); }
+
+    /// Get the `IRDebugCompilationUnit` of the translation unit that defines the function, or
+    /// nullptr when none was recorded. Lowering records it only at the Standard debug level and
+    /// above, where compilation units exist.
+    IRDebugCompilationUnit* getCompilationUnit()
+    {
+        return getOperandCount() > 5 ? cast<IRDebugCompilationUnit>(getOperand(5)) : nullptr;
+    }
 };
 
 FIDDLE()
@@ -3673,12 +3681,16 @@ $(type_info.return_type) $(type_info.method_name)(
     IRInst* emitDebugInlinedVariable(IRInst* variable, IRInst* inlinedAt);
     IRInst* emitDebugScope(IRInst* scope, IRInst* inlinedAt);
     IRInst* emitDebugNoScope();
+
+    /// Emit a `DebugFunction`. `compilationUnit` is the `IRDebugCompilationUnit` of the
+    /// translation unit that defines the function, or nullptr when there is none.
     IRInst* emitDebugFunction(
         IRInst* name,
         IRInst* line,
         IRInst* col,
         IRInst* file,
-        IRInst* debugType);
+        IRInst* debugType,
+        IRInst* compilationUnit);
 
     /// Emit an LiveRangeStart instruction indicating the referenced item is live following this
     /// instruction

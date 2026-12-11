@@ -765,7 +765,8 @@ struct InliningPassBase
                     debugFunc->getLine(),
                     debugFunc->getCol(),
                     debugFunc->getFile(),
-                    newType);
+                    newType,
+                    debugFunc->getCompilationUnit());
                 debugInlineInfo.calleeDebugFunc = newDebugFunc;
             }
         }

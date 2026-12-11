@@ -516,6 +516,7 @@ struct SharedIRGenContext
     Dictionary<BreakableStmt::UniqueID, IRBlock*> continueLabels;
 
     Dictionary<SourceFile*, IRInst*> mapSourceFileToDebugSourceInst;
+    Dictionary<SourceFile*, IRInst*> mapSourceFileToDebugCompilationUnitInst;
     Dictionary<String, IRInst*> mapSourcePathToDebugSourceInst;
     Dictionary<IRInst*, DebugSourceLineColumnCache> mapDebugSourceToLineColumnCache;
 
@@ -9759,6 +9760,30 @@ IRInst* getOrEmitDebugSource(IRGenContext* context, SourceLoc loc)
     return debugSourceInst;
 }
 
+/// Return the `IRDebugCompilationUnit` that a declaration at `loc` belongs to, or nullptr when
+/// `loc` is not in a source file of this translation unit (such as the declaration of an imported
+/// function) or the translation unit has no compilation units (below the Standard debug level).
+///
+/// A declaration belongs to the compilation unit of the file that contains it, either directly or
+/// through a chain of `#include` directives. Consider a module `m.slang` that does
+/// `#include "h.slang"`: a function declared in `h.slang` has `h.slang` as its debug source, but it
+/// belongs to the compilation unit of `m.slang`, whose source view initiated the one of `h.slang`.
+static IRInst* findDebugCompilationUnitForLoc(IRGenContext* context, SourceLoc loc)
+{
+    auto sourceManager = context->getLinkage()->getSourceManager();
+    auto sourceView = sourceManager->findSourceViewRecursively(loc);
+    while (sourceView && sourceView->getInitiatingSourceLoc().isValid())
+        sourceView = sourceManager->findSourceViewRecursively(sourceView->getInitiatingSourceLoc());
+    if (!sourceView)
+        return nullptr;
+
+    IRInst* compilationUnit = nullptr;
+    context->shared->mapSourceFileToDebugCompilationUnitInst.tryGetValue(
+        sourceView->getSourceFile(),
+        compilationUnit);
+    return compilationUnit;
+}
+
 static DebugSourceLineColumnCache _buildDebugSourceLineColumnCache(IRInst* debugSourceInst)
 {
     DebugSourceLineColumnCache cache;
@@ -14689,7 +14714,8 @@ struct DeclLoweringVisitor : DeclVisitor<DeclLoweringVisitor, LoweredValInfo>
                     locationDecor->getLine(),
                     locationDecor->getCol(),
                     locationDecor->getSource(),
-                    debugType);
+                    debugType,
+                    findDebugCompilationUnitForLoc(subContext, irFunc->sourceLoc));
 
                 // Add a decoration to link the function to its debug function
                 getBuilder()->addDecoration(irFunc, kIROp_DebugFuncDecoration, debugFuncCallee);
@@ -15436,6 +15462,7 @@ RefPtr<IRModule> generateIRForTranslationUnit(
         const bool includeSource = linkage->m_optionSet.shouldIncludeSourceInDebugInfo();
 
         builder->setInsertInto(module->getModuleInst());
+        IRInst* primaryCompilationUnit = nullptr;
         for (auto source : translationUnit->getSourceFiles())
         {
             // For Standard and Maximal level, include the source content, otherwise just the
@@ -15454,7 +15481,25 @@ RefPtr<IRModule> generateIRForTranslationUnit(
             // SPIR-V emission.
             if (context->debugInfoLevel >= DebugInfoLevel::Standard && !source->isIncludedFile())
             {
-                builder->emitDebugCompilationUnit(debugSource);
+                auto compilationUnit = builder->emitDebugCompilationUnit(debugSource);
+                context->shared->mapSourceFileToDebugCompilationUnitInst[source] = compilationUnit;
+                if (!primaryCompilationUnit)
+                    primaryCompilationUnit = compilationUnit;
+            }
+        }
+
+        // An included file has no compilation unit of its own. For a file pulled in with
+        // `#include`, `findDebugCompilationUnitForLoc` follows the source views to the including
+        // file. A file pulled in with `__include` is preprocessed on its own, so its source view
+        // has no initiating location; it is part of the module, so we map it, like every included
+        // file of the translation unit, to the module's primary compilation unit.
+        if (primaryCompilationUnit)
+        {
+            for (auto source : translationUnit->getSourceFiles())
+            {
+                if (source->isIncludedFile())
+                    context->shared->mapSourceFileToDebugCompilationUnitInst[source] =
+                        primaryCompilationUnit;
             }
         }
     }

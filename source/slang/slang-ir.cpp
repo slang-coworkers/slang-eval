@@ -875,7 +875,8 @@ void fixUpDebugFuncType(IRFunc* func)
             oldDebugFunc->getLine(),
             oldDebugFunc->getCol(),
             oldDebugFunc->getFile(),
-            funcType);
+            funcType,
+            oldDebugFunc->getCompilationUnit());
         debugFuncDecor->removeAndDeallocate();
         builder.addDecoration(func, kIROp_DebugFuncDecoration, newDebugFunc);
     }
@@ -3656,10 +3657,11 @@ IRInst* IRBuilder::emitDebugFunction(
     IRInst* line,
     IRInst* col,
     IRInst* file,
-    IRInst* debugType)
+    IRInst* debugType,
+    IRInst* compilationUnit)
 {
-    IRInst* args[] = {name, line, col, file, debugType};
-    return emitIntrinsicInst(getVoidType(), kIROp_DebugFunction, 5, args);
+    IRInst* args[] = {name, line, col, file, debugType, compilationUnit};
+    return emitIntrinsicInst(getVoidType(), kIROp_DebugFunction, compilationUnit ? 6 : 5, args);
 }
 
 IRInst* IRBuilder::emitDebugInlinedVariable(IRInst* variable, IRInst* inlinedAt)
