@@ -11721,7 +11721,7 @@ void SemanticsDeclBodyVisitor::visitEnumDecl(EnumDecl* decl)
     else
     {
         getSink()->diagnose(Diagnostics::Unexpected{
-            .message = "Unexpected enumeration tag type",
+            .message = "unexpected enumeration tag type",
             .location = decl->getNameLoc()});
         return;
     }
