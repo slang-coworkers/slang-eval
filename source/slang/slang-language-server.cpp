@@ -2354,23 +2354,36 @@ void sendRefreshRequests(JSONRPCConnection* connection)
     connection->sendCall(UnownedStringSlice("workspace/inlayHint/refresh"), JSONValue::makeInt(0));
 }
 
-// Return whether the client supplied a value for a configuration setting. A client answers each
-// `workspace/configuration` item it has no value for with `null`, and editors without a Slang
-// extension (Zed, for example) answer every item that way. We treat `null` like an absent value
-// and keep the current setting, because converting it would read as `false` or an empty string.
-static bool isConfigValueProvided(const JSONValue& value)
+// Convert the client's `value` for a configuration setting into `out`, storing `defaultValue` when
+// the value is `null`. A client answers each `workspace/configuration` item it has no value for
+// with `null`, and editors without a Slang extension (Zed, for example) answer every item that way,
+// so `null` means the setting takes its default. The converter would instead read `null` as
+// `false` or an empty string, which turns off settings that default to on, such as workspace
+// search.
+template<typename T>
+static SlangResult convertConfigValue(
+    JSONToNativeConverter& converter,
+    const JSONValue& value,
+    const T& defaultValue,
+    T* out)
 {
-    return value.isValid() && value.getKind() != JSONValue::Kind::Null;
+    if (value.getKind() == JSONValue::Kind::Null)
+    {
+        *out = defaultValue;
+        return SLANG_OK;
+    }
+    return converter.convert(value, out);
 }
 
 void LanguageServer::updatePredefinedMacros(const JSONValue& macros)
 {
-    if (isConfigValueProvided(macros))
+    if (macros.isValid())
     {
         auto container = m_connection->getContainer();
         JSONToNativeConverter converter(container, &m_typeMap, m_connection->getSink());
         List<String> predefinedMacros;
-        if (SLANG_SUCCEEDED(converter.convert(macros, &predefinedMacros)))
+        if (SLANG_SUCCEEDED(
+                convertConfigValue(converter, macros, List<String>(), &predefinedMacros)))
         {
             if (m_core.m_workspace->updatePredefinedMacros(predefinedMacros))
             {
@@ -2382,12 +2395,12 @@ void LanguageServer::updatePredefinedMacros(const JSONValue& macros)
 
 void LanguageServer::updateSearchPaths(const JSONValue& value)
 {
-    if (isConfigValueProvided(value))
+    if (value.isValid())
     {
         auto container = m_connection->getContainer();
         JSONToNativeConverter converter(container, &m_typeMap, m_connection->getSink());
         List<String> searchPaths;
-        if (SLANG_SUCCEEDED(converter.convert(value, &searchPaths)))
+        if (SLANG_SUCCEEDED(convertConfigValue(converter, value, List<String>(), &searchPaths)))
         {
             if (m_core.m_workspace->updateSearchPaths(searchPaths))
             {
@@ -2399,12 +2412,16 @@ void LanguageServer::updateSearchPaths(const JSONValue& value)
 
 void LanguageServer::updateSearchInWorkspace(const JSONValue& value)
 {
-    if (isConfigValueProvided(value))
+    if (value.isValid())
     {
         auto container = m_connection->getContainer();
         JSONToNativeConverter converter(container, &m_typeMap, m_connection->getSink());
         bool searchPaths;
-        if (SLANG_SUCCEEDED(converter.convert(value, &searchPaths)))
+        if (SLANG_SUCCEEDED(convertConfigValue(
+                converter,
+                value,
+                Workspace::kDefaultSearchInWorkspace,
+                &searchPaths)))
         {
             if (m_core.m_workspace->updateSearchInWorkspace(searchPaths))
             {
@@ -2416,12 +2433,12 @@ void LanguageServer::updateSearchInWorkspace(const JSONValue& value)
 
 void LanguageServer::updateCommitCharacters(const JSONValue& jsonValue)
 {
-    if (isConfigValueProvided(jsonValue))
+    if (jsonValue.isValid())
     {
         auto container = m_connection->getContainer();
         JSONToNativeConverter converter(container, &m_typeMap, m_connection->getSink());
         String value;
-        if (SLANG_SUCCEEDED(converter.convert(jsonValue, &value)))
+        if (SLANG_SUCCEEDED(convertConfigValue(converter, jsonValue, String(), &value)))
         {
             if (value == "on")
             {
@@ -2449,24 +2466,42 @@ void LanguageServer::updateFormattingOptions(
 {
     auto container = m_connection->getContainer();
     JSONToNativeConverter converter(container, &m_typeMap, m_connection->getSink());
-    if (isConfigValueProvided(enableFormatOnType))
-        converter.convert(enableFormatOnType, &m_core.m_formatOptions.enableFormatOnType);
-    if (isConfigValueProvided(clangFormatLoc))
-        converter.convert(clangFormatLoc, &m_core.m_formatOptions.clangFormatLocation);
-    if (isConfigValueProvided(clangFormatStyle))
-        converter.convert(clangFormatStyle, &m_core.m_formatOptions.style);
-    if (isConfigValueProvided(clangFormatFallbackStyle))
-        converter.convert(clangFormatFallbackStyle, &m_core.m_formatOptions.fallbackStyle);
-    if (isConfigValueProvided(allowLineBreakOnType))
-        converter.convert(
+    const Slang::FormatOptions defaults;
+    auto& options = m_core.m_formatOptions;
+    if (enableFormatOnType.isValid())
+        convertConfigValue(
+            converter,
+            enableFormatOnType,
+            defaults.enableFormatOnType,
+            &options.enableFormatOnType);
+    if (clangFormatLoc.isValid())
+        convertConfigValue(
+            converter,
+            clangFormatLoc,
+            defaults.clangFormatLocation,
+            &options.clangFormatLocation);
+    if (clangFormatStyle.isValid())
+        convertConfigValue(converter, clangFormatStyle, defaults.style, &options.style);
+    if (clangFormatFallbackStyle.isValid())
+        convertConfigValue(
+            converter,
+            clangFormatFallbackStyle,
+            defaults.fallbackStyle,
+            &options.fallbackStyle);
+    if (allowLineBreakOnType.isValid())
+        convertConfigValue(
+            converter,
             allowLineBreakOnType,
-            &m_core.m_formatOptions.allowLineBreakInOnTypeFormatting);
-    if (isConfigValueProvided(allowLineBreakInRange))
-        converter.convert(
+            defaults.allowLineBreakInOnTypeFormatting,
+            &options.allowLineBreakInOnTypeFormatting);
+    if (allowLineBreakInRange.isValid())
+        convertConfigValue(
+            converter,
             allowLineBreakInRange,
-            &m_core.m_formatOptions.allowLineBreakInRangeFormatting);
-    if (m_core.m_formatOptions.style.getLength() == 0)
-        m_core.m_formatOptions.style = Slang::FormatOptions().style;
+            defaults.allowLineBreakInRangeFormatting,
+            &options.allowLineBreakInRangeFormatting);
+    if (options.style.getLength() == 0)
+        options.style = defaults.style;
 }
 
 void LanguageServer::updateInlayHintOptions(
@@ -2475,12 +2510,17 @@ void LanguageServer::updateInlayHintOptions(
 {
     auto container = m_connection->getContainer();
     JSONToNativeConverter converter(container, &m_typeMap, m_connection->getSink());
+    const Slang::InlayHintOptions defaults;
     bool showDeducedType = m_core.m_inlayHintOptions.showDeducedType;
     bool showParameterNames = m_core.m_inlayHintOptions.showParameterNames;
-    if (isConfigValueProvided(deducedTypes))
-        converter.convert(deducedTypes, &showDeducedType);
-    if (isConfigValueProvided(parameterNames))
-        converter.convert(parameterNames, &showParameterNames);
+    if (deducedTypes.isValid())
+        convertConfigValue(converter, deducedTypes, defaults.showDeducedType, &showDeducedType);
+    if (parameterNames.isValid())
+        convertConfigValue(
+            converter,
+            parameterNames,
+            defaults.showParameterNames,
+            &showParameterNames);
     if (showDeducedType != m_core.m_inlayHintOptions.showDeducedType ||
         showParameterNames != m_core.m_inlayHintOptions.showParameterNames)
     {
@@ -2494,12 +2534,12 @@ void LanguageServer::updateInlayHintOptions(
 
 void LanguageServer::updateTraceOptions(const JSONValue& value)
 {
-    if (isConfigValueProvided(value))
+    if (value.isValid())
     {
         auto container = m_connection->getContainer();
         JSONToNativeConverter converter(container, &m_typeMap, m_connection->getSink());
         String str;
-        if (SLANG_SUCCEEDED(converter.convert(value, &str)))
+        if (SLANG_SUCCEEDED(convertConfigValue(converter, value, String(), &str)))
         {
             if (str == "messages")
                 m_traceOptions = TraceOptions::Messages;
@@ -2513,12 +2553,12 @@ void LanguageServer::updateTraceOptions(const JSONValue& value)
 
 void LanguageServer::updateWorkspaceFlavor(const JSONValue& value)
 {
-    if (isConfigValueProvided(value))
+    if (value.isValid())
     {
         auto container = m_connection->getContainer();
         JSONToNativeConverter converter(container, &m_typeMap, m_connection->getSink());
         String str;
-        if (SLANG_SUCCEEDED(converter.convert(value, &str)))
+        if (SLANG_SUCCEEDED(convertConfigValue(converter, value, String(), &str)))
         {
             WorkspaceFlavor flavor = WorkspaceFlavor::Standard;
             if (str == "standard")
@@ -2540,16 +2580,16 @@ void LanguageServer::updateWorkspaceFlavor(const JSONValue& value)
 // uses, store it on the workspace, and refresh open documents if it changed. An empty value clears
 // the setting (UNKNOWN, compiler default); an unrecognized non-empty value is logged and the
 // previously configured version is left in place, so a typo does not silently disable a working
-// configuration. A null value, which a client sends when it has no setting, also leaves it in
-// place.
+// configuration. A null value, which a client sends when it has no setting, clears it like an empty
+// value; a missing value leaves the setting unchanged.
 void LanguageServer::updatePredefinedLanguageVersion(const JSONValue& value)
 {
-    if (isConfigValueProvided(value))
+    if (value.isValid())
     {
         auto container = m_connection->getContainer();
         JSONToNativeConverter converter(container, &m_typeMap, m_connection->getSink());
         String str;
-        if (SLANG_SUCCEEDED(converter.convert(value, &str)))
+        if (SLANG_SUCCEEDED(convertConfigValue(converter, value, String(), &str)))
         {
             SlangLanguageVersion version = SLANG_LANGUAGE_VERSION_UNKNOWN;
             if (str.getLength() != 0)
