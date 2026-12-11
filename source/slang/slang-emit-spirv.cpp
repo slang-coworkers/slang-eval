@@ -4350,7 +4350,12 @@ struct SPIRVEmitContext : public SourceEmitterBase, public SPIRVEmitSharedContex
         {
             if (auto entryPointDecor = irFunc->findDecoration<IREntryPointDecoration>())
             {
-                if (auto debugScope = findDebugScope(irFunc->getModule()->getModuleInst()))
+                // `funcDebugScope` exists only when `irFunc` has a DebugFunction, and the
+                // compilation unit that contains the entry point is the parent of that function.
+                auto debugFuncDecor = irFunc->findDecoration<IRDebugFuncDecoration>();
+                SLANG_ASSERT(debugFuncDecor);
+                if (auto debugScope = findDebugFunctionParentScope(
+                        cast<IRDebugFunction>(debugFuncDecor->getDebugFunc())))
                 {
                     IRBuilder builder(irFunc);
                     String cmdArgs = getDebugInfoCommandLineArgumentForEntryPoint(entryPointDecor);
