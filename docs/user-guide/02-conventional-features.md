@@ -1176,6 +1176,21 @@ float3 val2 = {};
    Foo val = {};
    ```
 
+#### Interface Type
+
+A value of an interface type has no default value, because its concrete type is only known once it is initialized from a value of a type that conforms to the interface. Default-initializing such a value is an error, whether the value is a variable, a field or an array element:
+
+```csharp
+interface IFoo { int get(); }
+struct Impl : IFoo { int get() { return 1; } }
+struct Foo { int a; IFoo b; }
+
+IFoo val1 = {};              // error
+Foo val2 = { 1 };            // error: `val2.b` would be default-initialized
+Foo val3 = { 1, Impl() };    // OK
+IFoo val4;                   // OK: `val4` stays uninitialized until it is assigned
+```
+
 ### Initializer Lists - Other features
 
 Slang allows calling a default-initializer inside a default-constructor.
