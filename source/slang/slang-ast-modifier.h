@@ -2113,6 +2113,17 @@ class DeprecatedAttribute : public Attribute
     FIDDLE() String message;
 };
 
+/// A `[DeprecatedSince(languageVersion, "message")]` attribute indicates that the
+/// target has been deprecated starting from the specified language version.
+///
+FIDDLE()
+class DeprecatedSinceAttribute : public Attribute
+{
+    FIDDLE(...)
+    FIDDLE() int32_t sinceVersion;
+    FIDDLE() String message;
+};
+
 /// A `[RemovedSince(languageVersion, "message")]` attribute indicates that the
 /// target has been removed starting from the specified language version.
 ///
