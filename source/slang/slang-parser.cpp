@@ -216,8 +216,6 @@ public:
 
     void parseSourceFile(ContainerDecl* parentDecl);
     Decl* ParseStruct();
-    // Parse an HLSL `class` declaration, which shares the grammar of `struct`, into an
-    // `HLSLClassDecl`.
     Decl* ParseHLSLClass();
     // Parse the rest of a struct-like declaration into `rs`, after its introducing keyword.
     Decl* parseStructAfterKeyword(StructDecl* rs);
