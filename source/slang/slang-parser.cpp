@@ -216,6 +216,9 @@ public:
 
     void parseSourceFile(ContainerDecl* parentDecl);
     Decl* ParseStruct();
+    // Parse an HLSL `class` declaration, which shares the grammar of `struct`, into an
+    // `HLSLClassDecl`.
+    Decl* ParseHLSLClass();
     // Parse the rest of a struct-like declaration into `rs`, after its introducing keyword.
     Decl* parseStructAfterKeyword(StructDecl* rs);
     ClassDecl* ParseClass();
@@ -3622,7 +3625,10 @@ static TypeSpec _parseSimpleTypeSpec(Parser* parser)
     }
     else if (parser->LookAheadToken("class"))
     {
-        auto decl = parser->ParseClass();
+        // An HLSL `class` is a value type like a C++ class, while a Slang `class` is a
+        // reference type, so the two dialects produce different declarations.
+        Decl* decl = parser->getSourceLanguage() == SourceLanguage::HLSL ? parser->ParseHLSLClass()
+                                                                         : parser->ParseClass();
         typeSpec.decl = decl;
         typeSpec.expr = createDeclRefType(parser, decl);
         return typeSpec;
@@ -5513,6 +5519,7 @@ static bool shouldDeclBeCheckedForNestingValidity(ASTNodeType declType)
     {
     case ASTNodeType::ExtensionDecl:
     case ASTNodeType::StructDecl:
+    case ASTNodeType::HLSLClassDecl:
     case ASTNodeType::ClassDecl:
     case ASTNodeType::GLSLInterfaceBlockDecl:
     case ASTNodeType::EnumDecl:
@@ -5569,6 +5576,7 @@ static bool isDeclAllowed(bool languageServer, ASTNodeType parentType, ASTNodeTy
         case ASTNodeType::VarDecl:
         case ASTNodeType::LetDecl:
         case ASTNodeType::StructDecl:
+        case ASTNodeType::HLSLClassDecl:
         case ASTNodeType::ClassDecl:
         case ASTNodeType::EnumDecl:
         case ASTNodeType::GenericDecl:
@@ -5578,6 +5586,7 @@ static bool isDeclAllowed(bool languageServer, ASTNodeType parentType, ASTNodeTy
             return false;
         }
     case ASTNodeType::StructDecl:
+    case ASTNodeType::HLSLClassDecl:
     case ASTNodeType::ClassDecl:
     case ASTNodeType::EnumDecl:
         switch (declType)
@@ -5590,6 +5599,7 @@ static bool isDeclAllowed(bool languageServer, ASTNodeType parentType, ASTNodeTy
         case ASTNodeType::VarDecl:
         case ASTNodeType::LetDecl:
         case ASTNodeType::StructDecl:
+        case ASTNodeType::HLSLClassDecl:
         case ASTNodeType::ClassDecl:
         case ASTNodeType::EnumDecl:
         case ASTNodeType::EnumCaseDecl:
@@ -5640,6 +5650,7 @@ static bool isDeclAllowed(bool languageServer, ASTNodeType parentType, ASTNodeTy
         case ASTNodeType::VarDecl:
         case ASTNodeType::LetDecl:
         case ASTNodeType::StructDecl:
+        case ASTNodeType::HLSLClassDecl:
         case ASTNodeType::ClassDecl:
         case ASTNodeType::EnumDecl:
         case ASTNodeType::GenericDecl:
@@ -5684,6 +5695,7 @@ static bool isDeclAllowed(bool languageServer, ASTNodeType parentType, ASTNodeTy
         case ASTNodeType::SubscriptDecl:
         case ASTNodeType::PropertyDecl:
         case ASTNodeType::StructDecl:
+        case ASTNodeType::HLSLClassDecl:
         case ASTNodeType::ClassDecl:
         case ASTNodeType::EnumDecl:
         case ASTNodeType::InterfaceDecl:
@@ -5697,6 +5709,7 @@ static bool isDeclAllowed(bool languageServer, ASTNodeType parentType, ASTNodeTy
         switch (declType)
         {
         case ASTNodeType::StructDecl:
+        case ASTNodeType::HLSLClassDecl:
         case ASTNodeType::ClassDecl:
         case ASTNodeType::EnumDecl:
         case ASTNodeType::InterfaceDecl:
@@ -6620,6 +6633,13 @@ Decl* Parser::ParseStruct()
     return parseStructAfterKeyword(rs);
 }
 
+Decl* Parser::ParseHLSLClass()
+{
+    HLSLClassDecl* rs = astBuilder->create<HLSLClassDecl>();
+    ReadToken("class");
+    return parseStructAfterKeyword(rs);
+}
+
 Decl* Parser::parseStructAfterKeyword(StructDecl* rs)
 {
     FillPosition(rs);
@@ -7451,7 +7471,9 @@ Stmt* Parser::parseBlockStatement(AllowCaseDefaultStatements allowCaseDefault)
     };
     while (!AdvanceIfMatch(this, MatchedTokenType::CurlyBraces, &closingBraceToken))
     {
-        if (lookAheadTokenAfterModifiers(this, "struct"))
+        if (lookAheadTokenAfterModifiers(this, "struct") ||
+            (getSourceLanguage() == SourceLanguage::HLSL &&
+             lookAheadTokenAfterModifiers(this, "class")))
         {
             auto declBase = ParseDecl(this, scopeDecl);
             if (auto declGroup = as<DeclGroup>(declBase))

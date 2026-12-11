@@ -456,6 +456,18 @@ class StructDecl : public AggTypeDecl
     Slang::HashSet<VarDeclBase*> m_membersVisibleInCtor;
 };
 
+// A `class` declaration written in HLSL source.
+//
+// HLSL gives `class` the value semantics, public members, and inheritance rules of `struct`,
+// so an `HLSLClassDecl` is checked and lowered exactly like any other `StructDecl`. We keep it
+// a distinct node so that the AST still records which keyword the programmer wrote, and so that
+// it is never confused with a Slang `ClassDecl`, which declares a reference type.
+FIDDLE()
+class HLSLClassDecl : public StructDecl
+{
+    FIDDLE(...)
+};
+
 FIDDLE()
 class SynthesizedStructDecl : public AggTypeDecl
 {
