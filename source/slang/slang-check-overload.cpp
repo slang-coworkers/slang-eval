@@ -1666,6 +1666,18 @@ Expr* SemanticsVisitor::CompleteOverloadCandidate(
             break;
         }
 
+        // Forming the callee can fail after the candidate is chosen, as when an instance method
+        // is named from a static method; `ConstructDeclRefExpr` has diagnosed that and given the
+        // callee an error type. The result is then erroneous too, as it is when `ResolveInvoke`
+        // is handed an erroneous callee that is not overloaded, so that checks of the call and of
+        // its result do not report cascading errors.
+        if (baseExpr && IsErrorExpr(baseExpr))
+        {
+            if (auto invokeExpr = as<InvokeExpr>(context.originalExpr))
+                invokeExpr->functionExpr = baseExpr;
+            return context.originalExpr ? CreateErrorExpr(context.originalExpr) : nullptr;
+        }
+
         switch (candidate.flavor)
         {
         case OverloadCandidate::Flavor::Func:
