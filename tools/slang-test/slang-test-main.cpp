@@ -2839,9 +2839,7 @@ TestResult runLanguageServerTest(TestContext* context, TestInput& input)
         return TestResult::Fail;
     }
 
-    // Configuration changes ask the client to refresh semantic tokens and inlay hints. Drain
-    // those requests before reading the response to a subsequent completion request.
-    auto sendConfig = [&](const char* key, JSONValue value) -> SlangResult
+    auto sendConfigChange = [&](const char* key, JSONValue value) -> SlangResult
     {
         auto container = connection->getContainer();
         JSONValue settingsValue = container->createObject(nullptr, 0);
@@ -2849,9 +2847,16 @@ TestResult runLanguageServerTest(TestContext* context, TestInput& input)
 
         LanguageServerProtocol::DidChangeConfigurationParams configParams;
         configParams.settings = settingsValue;
-        SLANG_RETURN_ON_FAIL(connection->sendCall(
+        return connection->sendCall(
             LanguageServerProtocol::DidChangeConfigurationParams::methodName,
-            &configParams));
+            &configParams);
+    };
+
+    // Configuration changes ask the client to refresh semantic tokens and inlay hints. Drain
+    // those requests before reading the response to a subsequent completion request.
+    auto sendConfig = [&](const char* key, JSONValue value) -> SlangResult
+    {
+        SLANG_RETURN_ON_FAIL(sendConfigChange(key, value));
 
         for (Index i = 0; i < 2; ++i)
         {
@@ -2994,6 +2999,16 @@ TestResult runLanguageServerTest(TestContext* context, TestInput& input)
                     JSONValue::makeBool(false))))
                 return TestResult::Fail;
             actualOutputSB << "--------\nsearchInAllWorkspaceDirectories: false\n";
+        }
+        else if (line.startsWith("NULL_WORKSPACE_SEARCH"))
+        {
+            // The server sends refresh requests only if the setting changes, which is what the
+            // test checks, so `waitForNonDiagnosticResponse` skips them instead of draining here.
+            if (SLANG_FAILED(sendConfigChange(
+                    "slang.searchInAllWorkspaceDirectories",
+                    JSONValue::makeNull())))
+                return TestResult::Fail;
+            actualOutputSB << "--------\nsearchInAllWorkspaceDirectories: null\n";
         }
         else if (line.startsWith("SIGNATURE:"))
         {
