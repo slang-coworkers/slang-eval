@@ -59,6 +59,17 @@ void computeMain()
     outputBuffer[8] = sum;
 
     outputBuffer[9] = K;
+
+    // A declarator is not in scope before its own declaration point, so `p` reads the outer `o`.
+    int o = 8;
+    {
+        int p = o, o = 1;
+        outputBuffer[10] = p + o;
+    }
+
+    // The earlier `gen<3>()` above still names the generic function, not this later local.
+    int gen = outputBuffer[0], h = gen < 2;
+    outputBuffer[11] = h;
 }
 
 // CHECK: 1
@@ -71,5 +82,5 @@ void computeMain()
 // CHECK-NEXT: 1
 // CHECK-NEXT: 3
 // CHECK-NEXT: 1
-// CHECK-NEXT: 0
-// CHECK-NEXT: 0
+// CHECK-NEXT: 9
+// CHECK-NEXT: 1

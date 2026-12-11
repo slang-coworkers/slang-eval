@@ -67,15 +67,39 @@ void SemanticsStmtVisitor::visitDeclStmt(DeclStmt* stmt)
     // local `struct` declaration, where it would have members
     // that need to be recursively checked.
     //
-    ensureDeclBase(stmt->decl, DeclCheckState::DefinitionChecked, this);
-    if (auto decl = as<Decl>(stmt->decl))
+    // The declarators of a group, as in `int j = 1, k = j;`, come into
+    // scope one at a time, as if each were its own statement, so an
+    // initializer can refer to the declarators before it but not to its
+    // own declarator or the ones after it. We hide all of them first,
+    // because `visitBlockStmt` only hides the locals of a block's own
+    // statements and misses a `DeclStmt` elsewhere, such as the
+    // initializer of a `for` loop.
+    //
+    if (auto declGroup = as<DeclGroup>(stmt->decl))
     {
-        decl->hiddenFromLookup = false;
-        if (auto varDecl = as<VarDeclBase>(decl))
-        {
-            if (varDecl->initExpr)
-                varDecl->initExpr = maybeRegisterLambdaCapture(varDecl->initExpr);
-        }
+        for (auto decl : declGroup->decls)
+            decl->hiddenFromLookup = true;
+        for (auto decl : declGroup->decls)
+            checkDeclOfDeclStmt(decl);
+    }
+    else if (auto decl = as<Decl>(stmt->decl))
+    {
+        checkDeclOfDeclStmt(decl);
+    }
+    else
+    {
+        SLANG_UNEXPECTED("unknown case for declaration");
+    }
+}
+
+void SemanticsStmtVisitor::checkDeclOfDeclStmt(Decl* decl)
+{
+    ensureDecl(decl, DeclCheckState::DefinitionChecked, this);
+    decl->hiddenFromLookup = false;
+    if (auto varDecl = as<VarDeclBase>(decl))
+    {
+        if (varDecl->initExpr)
+            varDecl->initExpr = maybeRegisterLambdaCapture(varDecl->initExpr);
     }
 }
 
@@ -120,6 +144,11 @@ void SemanticsStmtVisitor::visitBlockStmt(BlockStmt* stmt)
                 {
                     if (auto decl = as<Decl>(declStmt->decl))
                         decl->hiddenFromLookup = true;
+                    else if (auto declGroup = as<DeclGroup>(declStmt->decl))
+                    {
+                        for (auto member : declGroup->decls)
+                            member->hiddenFromLookup = true;
+                    }
                 }
             }
         }

@@ -4460,6 +4460,10 @@ struct SemanticsStmtVisitor : public SemanticsVisitor, StmtVisitor<SemanticsStmt
 
     void visitDeclStmt(DeclStmt* stmt);
 
+    /// Check a declaration that a `DeclStmt` introduces, and then make it
+    /// visible to lookups from the code after it.
+    void checkDeclOfDeclStmt(Decl* decl);
+
     void visitBlockStmt(BlockStmt* stmt);
 
     void visitSeqStmt(SeqStmt* stmt);
