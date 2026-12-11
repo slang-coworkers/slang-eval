@@ -7769,24 +7769,26 @@ Expr* SemanticsExprVisitor::visitTryExpr(TryExpr* expr)
     }
 
     auto callee = as<DeclRefExpr>(base->functionExpr);
-    if (!callee)
+    auto calleeType = callee ? as<FuncType>(callee->type) : nullptr;
+    if (!calleeType)
     {
         getSink()->diagnose(Diagnostics::CalleeOfTryCallMustBeFunc{.expr = expr});
         return expr;
     }
 
-    auto funcCallee = as<FuncDecl>(callee->declRef.getDecl());
-    Stmt* catchStmt = nullptr;
-    if (funcCallee)
+    // We read the callee's error type from its resolved `FuncType`, which every kind of callable
+    // (a function, a constructor, a subscript accessor) has, and which carries the error type of
+    // a generic callee as substituted for this call site. `CheckInvokeExprWithCheckedOperands`
+    // reads the same type when it requires `try` on a call that throws.
+    auto calleeDecl = callee->declRef.getDecl();
+    auto calleeErrorType = calleeType->getErrorType();
+    if (calleeErrorType->equals(m_astBuilder->getBottomType()))
     {
-        if (funcCallee->errorType->equals(m_astBuilder->getBottomType()))
-        {
-            getSink()->diagnose(
-                Diagnostics::TryInvokeCalleeShouldThrow{.callee = funcCallee, .expr = expr});
-            return expr;
-        }
-        catchStmt = findMatchingCatchStmt(funcCallee->errorType);
+        getSink()->diagnose(
+            Diagnostics::TryInvokeCalleeShouldThrow{.callee = calleeDecl, .expr = expr});
+        return expr;
     }
+    Stmt* catchStmt = findMatchingCatchStmt(calleeErrorType);
 
     if (FindOuterStmt<DeferStmt>(catchStmt))
     {
@@ -7809,11 +7811,11 @@ Expr* SemanticsExprVisitor::visitTryExpr(TryExpr* expr)
             getSink()->diagnose(Diagnostics::UncaughtTryCallInNonThrowFunc{.expr = expr});
             return expr;
         }
-        if (funcCallee && !parentFunc->errorType->equals(funcCallee->errorType))
+        if (!parentFunc->errorType->equals(calleeErrorType))
         {
             getSink()->diagnose(Diagnostics::ErrorTypeOfCalleeIncompatibleWithCaller{
-                .calleeErrorType = funcCallee->errorType,
-                .callee = funcCallee,
+                .calleeErrorType = calleeErrorType,
+                .callee = calleeDecl,
                 .callerErrorType = parentFunc->errorType,
                 .expr = expr});
             return expr;
