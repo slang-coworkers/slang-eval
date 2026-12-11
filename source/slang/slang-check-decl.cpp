@@ -11665,6 +11665,10 @@ bool SemanticsVisitor::checkInterfaceConformance(
             continue;
         if (as<InterfaceDefaultImplDecl>(requiredMemberDecl.getDecl()))
             continue;
+        // An empty declaration, such as a stray `;` in the interface body, declares nothing
+        // for a conforming type to provide. IR lowering likewise gives it no requirement key.
+        if (as<EmptyDecl>(requiredMemberDecl.getDecl()))
+            continue;
         ensureDecl(requiredMemberDecl, DeclCheckState::ReadyForReference);
         auto requiredMemberDeclRef = m_astBuilder->getLookupDeclRef(
             subTypeConformsToSuperInterfaceWitness,
