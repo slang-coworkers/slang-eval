@@ -1,10 +1,7 @@
 //DIAGNOSTIC_TEST:SIMPLE(diag=CHECK):-target spirv -no-codegen
 
-// Regression test for #10305.
-//
-// Instantiating a Slang `class` type used to crash with a segfault
-// (or an "unimplemented case in type layout" assertion in debug builds)
-// because `_createTypeLayout` had no handler for `ClassDecl`.
+// A Slang `class` is a reference type with no type layout, so a global shader parameter of
+// class type is diagnosed instead of being laid out.
 
 class X { int a; };
 X x;
