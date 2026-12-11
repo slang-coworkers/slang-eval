@@ -582,6 +582,15 @@ bool isSignedType(IRType* type);
 
 bool isIROpaqueType(IRType* type);
 
+// Returns true if `type` is itself a leaf opaque "handle" type that SPIR-V
+// forbids from being stored to or loaded from
+// (VUID-StandaloneSpirv-OpTypeImage-06924): images/textures, samplers, sampled
+// images, subpass inputs (including GLSL input attachments), and acceleration
+// structures. These map to `OpTypeImage`/`OpTypeSampler`/`OpTypeSampledImage`/
+// `OpTypeAccelerationStructureKHR`, none of which may live in a function-local
+// variable.
+bool isLeafUnstorableOpaqueHandleType(IRType* type);
+
 IRInst* tryGetTranslation(IRModule* module, IRInst* inst);
 
 IRInst* registerTranslation(IRModule* module, IRInst* from, IRInst* to);

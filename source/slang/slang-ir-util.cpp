@@ -3077,6 +3077,13 @@ bool isIROpaqueType(IRType* type)
     }
 }
 
+bool isLeafUnstorableOpaqueHandleType(IRType* type)
+{
+    return as<IRResourceTypeBase>(type) || as<IRSamplerStateTypeBase>(type) ||
+           as<IRSubpassInputType>(type) || type->getOp() == kIROp_GLSLInputAttachmentType ||
+           type->getOp() == kIROp_RaytracingAccelerationStructureType;
+}
+
 // True if `addr`'s chain bottoms out at `GetOptiXSbtDataPtr` (the OptiX SBT), peeling every
 // forwarding op, including the `BitCast`/`GetOffsetPtr` that `getRootAddr` does not peel.
 static bool isAddressIntoOptiXShaderBindingTable(IRInst* addr)
