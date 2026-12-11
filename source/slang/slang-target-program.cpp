@@ -16,6 +16,11 @@ TargetProgram::TargetProgram(ComponentType* componentType, TargetRequest* target
     : m_program(componentType), m_targetReq(targetReq)
 {
     m_entryPointResults.setCount(componentType->getEntryPointCount());
+
+    // Each level holds only its own entries for per-level options, so the lower levels are
+    // appended here, ahead of the component's own entries that `overrideWith` appends.
+    m_optionSet.appendPerLevelOptions(targetReq->getLinkage()->m_optionSet);
+    m_optionSet.appendPerLevelOptions(targetReq->getOptionSet());
     m_optionSet.overrideWith(m_program->getOptionSet());
     m_optionSet.inheritFrom(targetReq->getOptionSet());
 }

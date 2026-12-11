@@ -463,7 +463,6 @@ bool CompilerOptionSet::allowDuplicate(CompilerOptionName name)
     case CompilerOptionName::EnableWarning:
     case CompilerOptionName::WarningLevel:
     case CompilerOptionName::Capability:
-    case CompilerOptionName::DownstreamArgs:
     case CompilerOptionName::VulkanBindShift:
     case CompilerOptionName::VulkanBindShiftAll:
     case CompilerOptionName::TypeConformance:
@@ -474,6 +473,21 @@ bool CompilerOptionSet::allowDuplicate(CompilerOptionName name)
     }
     return false;
 }
+
+bool CompilerOptionSet::isPerLevel(CompilerOptionName name)
+{
+    return name == CompilerOptionName::DownstreamArgs;
+}
+
+void CompilerOptionSet::appendPerLevelOptions(const CompilerOptionSet& other)
+{
+    for (auto& kv : other.options)
+    {
+        if (isPerLevel(kv.key))
+            addAll(kv.key, kv.value);
+    }
+}
+
 CompilerOptionValue Slang::CompilerOptionSet::getDefault(CompilerOptionName name)
 {
     switch (name)

@@ -24,7 +24,7 @@ Module::Module(Linkage* linkage, ASTBuilder* astBuilder)
     {
         m_astBuilder = linkage->getASTBuilder();
     }
-    getOptionSet() = linkage->m_optionSet;
+    getOptionSet().inheritFrom(linkage->m_optionSet);
     addModuleDependency(this);
 }
 
@@ -54,7 +54,13 @@ SHA1::Digest Module::computeDigest()
         DigestBuilder<SHA1> digestBuilder;
         auto version = String(getBuildTagString());
         digestBuilder.append(version);
-        getOptionSet().buildHash(digestBuilder);
+
+        // The module's own set leaves out the session's per-level options, but the digest
+        // still covers them: they shape target code a module can embed, and
+        // `Linkage::isBinaryModuleUpToDate` recomputes this digest from the session's whole set.
+        CompilerOptionSet digestOptions = getOptionSet();
+        digestOptions.appendPerLevelOptions(getLinkage()->m_optionSet);
+        digestOptions.buildHash(digestBuilder);
 
         auto fileDependencies = getFileDependencies();
 

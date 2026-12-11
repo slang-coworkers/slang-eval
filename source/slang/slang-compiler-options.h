@@ -95,6 +95,18 @@ struct CompilerOptionSet
 
     static bool allowDuplicate(CompilerOptionName name);
 
+    /// Return true if each level (session, target, component type) keeps its own entries for
+    /// `name`, and the levels are combined by concatenating those entries instead of inheriting.
+    ///
+    /// `DownstreamArgs` is such an option. The arguments for a tool from every level must all
+    /// reach the tool, and an entry has no key that tells a copied lower-level entry from a
+    /// repeated argument (such as `-D` given once per macro). So `inheritFrom` skips these options,
+    /// `overrideWith` appends them, and `TargetProgram` concatenates the levels lowest first.
+    static bool isPerLevel(CompilerOptionName name);
+
+    /// Append the entries that `other` stores for per-level options to the entries of this set.
+    void appendPerLevelOptions(const CompilerOptionSet& other);
+
     /// Append a CLI-like reconstruction of the stored options to `sb`, for the descriptive command
     /// line embedded in debug info. Only the option kinds it explicitly handles are emitted; it
     /// reports what is stored (which for some options is a default materialized during option
@@ -172,23 +184,38 @@ struct CompilerOptionSet
         options[name] = List<CompilerOptionValue>{value};
     }
 
-    // Copy settings from other, and replace the current setting.
+    /// Append every entry of `values` to the entries stored for `name`, keeping repeated entries.
+    void addAll(CompilerOptionName name, const List<CompilerOptionValue>& values)
+    {
+        if (auto v = options.tryGetValue(name))
+            v->addRange(values);
+        else
+            options[name] = values;
+    }
+
+    // Copy settings from other, and replace the current setting. Per-level options of other are
+    // appended to the current ones.
     void overrideWith(const CompilerOptionSet& other)
     {
         for (auto& kv : other.options)
         {
-            if (allowDuplicate(kv.key))
+            if (isPerLevel(kv.key))
+                addAll(kv.key, kv.value);
+            else if (allowDuplicate(kv.key))
                 add(kv.key, kv.value, true);
             else
                 set(kv.key, kv.value);
         }
     }
 
-    // Copy settings from other, but do not replace the current setting
+    // Copy settings from other, but do not replace the current setting. Per-level options are not
+    // inherited.
     void inheritFrom(const CompilerOptionSet& other)
     {
         for (auto& kv : other.options)
         {
+            if (isPerLevel(kv.key))
+                continue;
             if (allowDuplicate(kv.key))
                 add(kv.key, kv.value, false);
             else

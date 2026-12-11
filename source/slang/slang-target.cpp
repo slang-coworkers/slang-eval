@@ -46,7 +46,7 @@ void printDiagnosticArg(StringBuilder& sb, CodeGenTarget val)
 TargetRequest::TargetRequest(Linkage* linkage, CodeGenTarget format)
     : linkage(linkage)
 {
-    optionSet = linkage->m_optionSet;
+    optionSet.inheritFrom(linkage->m_optionSet);
     optionSet.add(CompilerOptionName::Target, format);
 }
 

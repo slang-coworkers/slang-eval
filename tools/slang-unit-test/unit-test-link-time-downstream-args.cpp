@@ -1,8 +1,11 @@
 // unit-test-link-time-downstream-args.cpp
 
+#include "core/slang-memory-file-system.h"
 #include "slang-com-ptr.h"
 #include "slang.h"
 #include "unit-test/slang-unit-test.h"
+
+#include <string.h>
 
 using namespace Slang;
 
@@ -236,4 +239,91 @@ SLANG_UNIT_TEST(linkTimeDownstreamArgsKeepSessionNVRTCArchitecture)
         {makeDownstreamArgs("nvrtc", "--fmad=false")},
         ptx)));
     SLANG_CHECK(ptx.indexOf(".target sm_86\n") != -1);
+}
+
+// A module keeps only its own options, without the session's downstream arguments, yet its digest
+// must still match the one `isBinaryModuleUpToDate` recomputes from the session's options.
+// Otherwise a session with downstream arguments would never accept its own serialized modules.
+SLANG_UNIT_TEST(sessionDownstreamArgsKeepBinaryModuleUpToDate)
+{
+    slang::IGlobalSession* globalSession = unitTestContext->slangGlobalSession;
+
+    ComPtr<ISlangFileSystemExt> fileSystem = ComPtr<ISlangFileSystemExt>(new MemoryFileSystem());
+    static_cast<MemoryFileSystem*>(fileSystem.get())
+        ->saveFile("downstream-args-module.slang", kShader, strlen(kShader));
+
+    slang::TargetDesc targetDesc = {};
+    targetDesc.format = SLANG_SPIRV;
+
+    auto sessionArgs = makeDownstreamArgs("nvrtc", "--gpu-architecture=compute_86");
+    slang::SessionDesc sessionDesc = {};
+    sessionDesc.targets = &targetDesc;
+    sessionDesc.targetCount = 1;
+    sessionDesc.compilerOptionEntries = &sessionArgs;
+    sessionDesc.compilerOptionEntryCount = 1;
+    sessionDesc.fileSystem = fileSystem;
+
+    ComPtr<slang::ISession> session;
+    SLANG_CHECK_ABORT(
+        SLANG_SUCCEEDED(globalSession->createSession(sessionDesc, session.writeRef())));
+
+    ComPtr<slang::IBlob> diagnostics;
+    auto module = session->loadModule("downstream-args-module", diagnostics.writeRef());
+    SLANG_CHECK_ABORT(module != nullptr);
+
+    ComPtr<slang::IBlob> serialized;
+    SLANG_CHECK_ABORT(SLANG_SUCCEEDED(module->serialize(serialized.writeRef())));
+    SLANG_CHECK(session->isBinaryModuleUpToDate("downstream-args-module.slang", serialized));
+}
+
+// A module without entry points is compiled as a program of its own, so its options feed the target
+// program directly. The session's NVRTC architecture must still reach NVRTC once: a repeated
+// architecture option is an error for some NVRTC versions and a warning for others.
+SLANG_UNIT_TEST(sessionDownstreamArgsReachModuleProgramOnce)
+{
+    slang::IGlobalSession* globalSession = unitTestContext->slangGlobalSession;
+
+    if (SLANG_FAILED(globalSession->checkPassThroughSupport(SLANG_PASS_THROUGH_NVRTC)))
+    {
+        SLANG_IGNORE_TEST;
+    }
+
+    slang::TargetDesc targetDesc = {};
+    targetDesc.format = SLANG_PTX;
+
+    auto sessionArgs = makeDownstreamArgs("nvrtc", "--gpu-architecture=compute_86");
+    slang::SessionDesc sessionDesc = {};
+    sessionDesc.targets = &targetDesc;
+    sessionDesc.targetCount = 1;
+    sessionDesc.compilerOptionEntries = &sessionArgs;
+    sessionDesc.compilerOptionEntryCount = 1;
+
+    ComPtr<slang::ISession> session;
+    SLANG_CHECK_ABORT(
+        SLANG_SUCCEEDED(globalSession->createSession(sessionDesc, session.writeRef())));
+
+    ComPtr<slang::IBlob> diagnostics;
+    ComPtr<slang::IModule> module;
+    module = session->loadModuleFromSourceString(
+        "downstreamArgsLibrary",
+        "downstream-args-library.slang",
+        "[CudaDeviceExport] export int addOne(int x) { return x + 1; }",
+        diagnostics.writeRef());
+    SLANG_CHECK_ABORT(module != nullptr);
+
+    ComPtr<slang::IBlob> code;
+    SLANG_CHECK_ABORT(
+        SLANG_SUCCEEDED(module->getTargetCode(0, code.writeRef(), diagnostics.writeRef())));
+    String ptx = String(
+        (const char*)code->getBufferPointer(),
+        (const char*)code->getBufferPointer() + code->getBufferSize());
+    SLANG_CHECK(ptx.indexOf(".target sm_86\n") != -1);
+
+    if (diagnostics)
+    {
+        auto text = UnownedStringSlice(
+            (const char*)diagnostics->getBufferPointer(),
+            diagnostics->getBufferSize());
+        SLANG_CHECK(text.indexOf(toSlice("-arch")) == -1);
+    }
 }
