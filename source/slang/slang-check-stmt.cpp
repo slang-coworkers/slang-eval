@@ -55,6 +55,21 @@ CatchStmt* SemanticsVisitor::findMatchingCatchStmt(Type* errorType)
     return nullptr;
 }
 
+// Complete the statement-level work for a local declaration at its declaration
+// point: make it visible to name lookup (a local declaration is hidden from
+// lookup from the start of its enclosing block until its statement is checked;
+// see `SemanticsStmtVisitor::visitBlockStmt`), and register the lambda captures
+// its initializer requires.
+void SemanticsVisitor::declareLocalDecl(Decl* decl)
+{
+    decl->hiddenFromLookup = false;
+    if (auto varDecl = as<VarDeclBase>(decl))
+    {
+        if (varDecl->initExpr)
+            varDecl->initExpr = maybeRegisterLambdaCapture(varDecl->initExpr);
+    }
+}
+
 void SemanticsStmtVisitor::visitDeclStmt(DeclStmt* stmt)
 {
     // When we encounter a declaration during statement checking,
@@ -67,14 +82,29 @@ void SemanticsStmtVisitor::visitDeclStmt(DeclStmt* stmt)
     // local `struct` declaration, where it would have members
     // that need to be recursively checked.
     //
-    ensureDeclBase(stmt->decl, DeclCheckState::DefinitionChecked, this);
-    if (auto decl = as<Decl>(stmt->decl))
+    // The members of a declaration group become visible at their own
+    // declaration points, one at a time: each member is checked while it is
+    // still hidden from lookup, so a self-reference or a reference to a later
+    // member is an error, while the members declared before it are already
+    // visible, as in:
+    //
+    //     int j = buf[0], k = j < 2;  // ok: `j` is visible to `k`'s initializer
+    //     int a = buf[0], b = b < a;  // error: `b` is not yet visible to itself
+    //
+    if (auto declGroup = as<DeclGroup>(stmt->decl))
     {
-        decl->hiddenFromLookup = false;
-        if (auto varDecl = as<VarDeclBase>(decl))
+        for (auto memberDecl : declGroup->decls)
         {
-            if (varDecl->initExpr)
-                varDecl->initExpr = maybeRegisterLambdaCapture(varDecl->initExpr);
+            ensureDeclBase(memberDecl, DeclCheckState::DefinitionChecked, this);
+            declareLocalDecl(memberDecl);
+        }
+    }
+    else
+    {
+        ensureDeclBase(stmt->decl, DeclCheckState::DefinitionChecked, this);
+        if (auto decl = as<Decl>(stmt->decl))
+        {
+            declareLocalDecl(decl);
         }
     }
 }
@@ -120,6 +150,11 @@ void SemanticsStmtVisitor::visitBlockStmt(BlockStmt* stmt)
                 {
                     if (auto decl = as<Decl>(declStmt->decl))
                         decl->hiddenFromLookup = true;
+                    else if (auto declGroup = as<DeclGroup>(declStmt->decl))
+                    {
+                        for (auto memberDecl : declGroup->decls)
+                            memberDecl->hiddenFromLookup = true;
+                    }
                 }
             }
         }

@@ -2137,6 +2137,13 @@ public:
     ///
     void ensureDeclBase(DeclBase* decl, DeclCheckState state, SemanticsContext* baseContext);
 
+    /// Complete the statement-level work for a local declaration at its
+    /// declaration point: make it visible to name lookup (local declarations
+    /// are hidden from lookup from the start of their block until their
+    /// statement is checked; see `SemanticsStmtVisitor::visitBlockStmt`), and
+    /// register the lambda captures its initializer requires.
+    void declareLocalDecl(Decl* decl);
+
     void ensureOuterGenericConstraints(Decl* decl, DeclCheckState state);
 
     // Check if `lambdaStruct` can be coerced to `funcType`, if so returns the coerced

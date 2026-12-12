@@ -314,6 +314,13 @@ static DeclBase* ParseDecl(Parser* parser, ContainerDecl* containerDecl);
 
 static Decl* ParseSingleDecl(Parser* parser, ContainerDecl* containerDecl);
 
+static void CompleteDecl(
+    Parser* parser,
+    Decl* decl,
+    ContainerDecl* containerDecl,
+    Modifiers modifiers,
+    Scope* modifierScope);
+
 static void parseModernParamList(Parser* parser, CallableDecl* decl);
 
 static TokenType peekTokenType(Parser* parser);
@@ -2853,35 +2860,77 @@ static void UnwrapDeclarator(
     ioInfo->initializer = initDeclarator.initializer;
 }
 
-// Either a single declaration, or a group of them
+// Either a single declaration, or a group of declarations parsed from one
+// statement. Each member of a group is completed (`CompleteDecl`) as soon as
+// it joins the group, which attaches its modifiers and registers it with the
+// statement's container, so that it is visible to the initializers of the
+// declarators parsed after it:
+//
+//     int j = buf[0], k = j < 2;
+//
+// A declarator is completed only after its own initializer is parsed, so a
+// self-reference or a reference to a later declarator is not visible at parse
+// time; semantic checking enforces the same declaration-point rule.
+//
+// Completing the members here, rather than after the whole statement in
+// `ParseDeclWithModifiers`, is what lets the parser's parse-time lookups —
+// deciding whether `<` starts generic arguments, or whether `(name)` is a
+// cast — resolve an earlier declarator of the same statement.
 struct DeclGroupBuilder
 {
+    DeclGroupBuilder(
+        Parser* parser,
+        ContainerDecl* containerDecl,
+        Modifiers modifiers,
+        SourceLoc startPosition)
+        : parser(parser)
+        , containerDecl(containerDecl)
+        , modifiers(modifiers)
+        , startPosition(startPosition)
+    {
+    }
+
+    Parser* parser;
+    ContainerDecl* containerDecl;
+    Modifiers modifiers;
     SourceLoc startPosition;
     Decl* decl = nullptr;
     DeclGroup* group = nullptr;
-    ASTBuilder* astBuilder = nullptr;
 
-    // Add a new declaration to the potential group
+    // Add a new declaration to the potential group. The declaration is
+    // completed immediately if a group has already been formed.
     void addDecl(Decl* newDecl)
     {
         SLANG_ASSERT(newDecl);
 
         if (decl)
-        {
-            group = astBuilder->create<DeclGroup>();
-            group->loc = startPosition;
-            group->decls.add(decl);
-            decl = nullptr;
-        }
+            beginGroup();
 
         if (group)
-        {
-            group->decls.add(newDecl);
-        }
+            addToGroup(newDecl);
         else
-        {
             decl = newDecl;
-        }
+    }
+
+    // Commit the declaration collected so far to being a group. All members
+    // of a group share the statement's modifiers, so a `SharedModifiers`
+    // marker is inserted in front of them, letting later passes tell the
+    // shared modifiers apart from modifiers specific to a single declaration.
+    void beginGroup()
+    {
+        if (group)
+            return;
+        SLANG_ASSERT(decl);
+
+        group = parser->astBuilder->create<DeclGroup>();
+        group->loc = startPosition;
+
+        auto sharedModifiers = parser->astBuilder->create<SharedModifiers>();
+        sharedModifiers->next = modifiers.first;
+        modifiers.first = sharedModifiers;
+
+        addToGroup(decl);
+        decl = nullptr;
     }
 
     DeclBase* getResult()
@@ -2889,6 +2938,15 @@ struct DeclGroupBuilder
         if (group)
             return group;
         return decl;
+    }
+
+private:
+    // Add `newDecl` to the group and complete it, so that the name it declares
+    // is visible from here on.
+    void addToGroup(Decl* newDecl)
+    {
+        group->decls.add(newDecl);
+        CompleteDecl(parser, newDecl, containerDecl, modifiers, nullptr);
     }
 };
 
@@ -3734,9 +3792,7 @@ static DeclBase* ParseDeclaratorDecl(
     // We may need to build up multiple declarations in a group,
     // but the common case will be when we have just a single
     // declaration
-    DeclGroupBuilder declGroupBuilder;
-    declGroupBuilder.startPosition = startPosition;
-    declGroupBuilder.astBuilder = parser->astBuilder;
+    DeclGroupBuilder declGroupBuilder(parser, containerDecl, modifiers, startPosition);
 
     // The type specifier may include a declaration. E.g.,
     // it might declare a `struct` type.
@@ -3808,6 +3864,15 @@ static DeclBase* ParseDeclaratorDecl(
         }
     }
 
+
+    // A type specifier that declares a type (e.g., a `struct`) starts the
+    // group right away, so that the declared type is visible to the first
+    // declarator's initializer:
+    //
+    //     struct R { static const int N = 1; } r0 = { R::N < 2 };
+    //
+    if (typeSpec.decl)
+        declGroupBuilder.beginGroup();
 
     InitDeclarator initDeclarator = parseInitDeclarator(parser, kDeclaratorParseOptions_None);
 
@@ -3910,6 +3975,11 @@ static DeclBase* ParseDeclaratorDecl(
             parser->isRecovering = false;
             return declGroupBuilder.getResult();
         }
+
+        // The `,` commits this statement to a group. Complete the members
+        // collected so far before parsing the next declarator, so that the
+        // names they declare are visible to the next declarator's initializer.
+        declGroupBuilder.beginGroup();
 
         // expect another variable declaration...
         initDeclarator = parseInitDeclarator(parser, kDeclaratorParseOptions_None);
@@ -6077,21 +6147,9 @@ static DeclBase* ParseDeclWithModifiers(
         {
             CompleteDecl(parser, dd, containerDecl, modifiers, modifierScope);
         }
-        else if (auto declGroup = as<DeclGroup>(decl))
-        {
-            // We are going to add the same modifiers to *all* of these declarations,
-            // so we want to give later passes a way to detect which modifiers
-            // were shared, vs. which ones are specific to a single declaration.
-
-            auto sharedModifiers = parser->astBuilder->create<SharedModifiers>();
-            sharedModifiers->next = modifiers.first;
-            modifiers.first = sharedModifiers;
-
-            for (auto subDecl : declGroup->decls)
-            {
-                CompleteDecl(parser, subDecl, containerDecl, modifiers, nullptr);
-            }
-        }
+        // A `DeclGroup` needs no completing here: its members were completed
+        // one by one, as they were parsed, by `DeclGroupBuilder`, so that each
+        // member is visible to the declarators that follow it.
     }
     return decl;
 }
