@@ -1689,6 +1689,10 @@ void ASTPrinter::addDeclKindPrefix(Decl* decl)
     {
         m_builder << "func ";
     }
+    else if (as<HLSLClassDecl>(decl) || as<ClassDecl>(decl))
+    {
+        m_builder << "class ";
+    }
     else if (as<StructDecl>(decl))
     {
         m_builder << "struct ";
@@ -1696,10 +1700,6 @@ void ASTPrinter::addDeclKindPrefix(Decl* decl)
     else if (as<InterfaceDecl>(decl))
     {
         m_builder << "interface ";
-    }
-    else if (as<ClassDecl>(decl))
-    {
-        m_builder << "class ";
     }
     else if (auto typedefDecl = as<TypeDefDecl>(decl))
     {
