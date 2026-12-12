@@ -2264,6 +2264,192 @@ static SlangResult _testLinkTimeOptionsAffectCompilerOptionHash()
     return SLANG_OK;
 }
 
+// Compile a compute entry point to SPIR-V assembly and return the reconstructed command line
+// that `DebugEntryPoint` embeds in the module. That command line is written from
+// TargetProgram's composed option set, so it shows which downstream-argument batches survived
+// composing the session's, the target's and the program's options.
+static SlangResult _getSpirvDebugEntryPointCommandLine(
+    const slang::CompilerOptionEntry* targetOptions,
+    SlangInt targetOptionCount,
+    const slang::CompilerOptionEntry* sessionOptions,
+    SlangInt sessionOptionCount,
+    const slang::CompilerOptionEntry* linkOptions,
+    SlangInt linkOptionCount,
+    String& outCommandLine)
+{
+    static const char* kDebugCommandLineShader = R"(
+[shader("compute")]
+[numthreads(1, 1, 1)]
+void main(uint3 tid : SV_DispatchThreadID)
+{
+}
+)";
+
+    ComPtr<slang::IGlobalSession> globalSession;
+    SLANG_RETURN_ON_FAIL(slang_createGlobalSession(SLANG_API_VERSION, globalSession.writeRef()));
+
+    slang::TargetDesc targetDesc = {};
+    targetDesc.format = SLANG_SPIRV_ASM;
+    targetDesc.compilerOptionEntries = targetOptions;
+    targetDesc.compilerOptionEntryCount = (uint32_t)targetOptionCount;
+
+    slang::SessionDesc sessionDesc = {};
+    sessionDesc.targetCount = 1;
+    sessionDesc.targets = &targetDesc;
+    sessionDesc.compilerOptionEntries = sessionOptions;
+    sessionDesc.compilerOptionEntryCount = (uint32_t)sessionOptionCount;
+
+    ComPtr<slang::ISession> session;
+    SLANG_RETURN_ON_FAIL(globalSession->createSession(sessionDesc, session.writeRef()));
+
+    ComPtr<slang::IBlob> diagnostics;
+    ComPtr<slang::IModule> module;
+    module = session->loadModuleFromSourceString(
+        "debugCommandLine",
+        "debug-command-line.slang",
+        kDebugCommandLineShader,
+        diagnostics.writeRef());
+    if (!module)
+        return SLANG_FAIL;
+
+    ComPtr<slang::IEntryPoint> entryPoint;
+    SLANG_RETURN_ON_FAIL(module->findAndCheckEntryPoint(
+        "main",
+        SLANG_STAGE_COMPUTE,
+        entryPoint.writeRef(),
+        diagnostics.writeRef()));
+
+    slang::IComponentType* components[] = {module.get(), entryPoint.get()};
+    ComPtr<slang::IComponentType> compositeProgram;
+    SLANG_RETURN_ON_FAIL(session->createCompositeComponentType(
+        components,
+        SLANG_COUNT_OF(components),
+        compositeProgram.writeRef(),
+        diagnostics.writeRef()));
+
+    ComPtr<slang::IComponentType> linkedProgram;
+    SLANG_RETURN_ON_FAIL(compositeProgram->linkWithOptions(
+        linkedProgram.writeRef(),
+        (uint32_t)linkOptionCount,
+        linkOptions,
+        diagnostics.writeRef()));
+
+    ComPtr<slang::IBlob> code;
+    SLANG_RETURN_ON_FAIL(
+        linkedProgram->getEntryPointCode(0, 0, code.writeRef(), diagnostics.writeRef()));
+    if (!code)
+        return SLANG_FAIL;
+    auto codeSlice = UnownedStringSlice(
+        (const char*)code->getBufferPointer(),
+        (const char*)code->getBufferPointer() + (size_t)code->getBufferSize());
+    outCommandLine = String(codeSlice);
+    return SLANG_OK;
+}
+
+// A session-level downstream argument and a link-time downstream argument for the same tool
+// must both reach the tool. Before `DownstreamArgs` became level-local, the link-time entry
+// made the session's entry look like its duplicate, so composing the levels dropped the
+// session's `--gpu-architecture` and the emitted PTX targeted the architecture Slang derived
+// from the capability instead. The embedded command line shows both batches once the levels
+// compose, and shows them in the session-then-program order that defines precedence for
+// same-tool flags.
+static SlangResult _testLinkTimeDownstreamArgsComposeWithSessionArgs()
+{
+    slang::CompilerOptionEntry debugInfo = {};
+    debugInfo.name = slang::CompilerOptionName::DebugInformation;
+    debugInfo.value.kind = slang::CompilerOptionValueKind::Int;
+    debugInfo.value.intValue0 = SLANG_DEBUG_INFO_LEVEL_MAXIMAL;
+
+    slang::CompilerOptionEntry sessionArchitecture = _makeString2CompilerOption(
+        slang::CompilerOptionName::DownstreamArgs,
+        "nvrtc",
+        "--gpu-architecture=compute_86");
+    slang::CompilerOptionEntry linkFmad = _makeString2CompilerOption(
+        slang::CompilerOptionName::DownstreamArgs,
+        "nvrtc",
+        "--fmad=false");
+
+    // The reported shape: a session architecture argument plus an unrelated link-time
+    // argument. Both must appear.
+    {
+        slang::CompilerOptionEntry sessionOptions[] = {debugInfo, sessionArchitecture};
+        String commandLine;
+        SLANG_RETURN_ON_FAIL(_getSpirvDebugEntryPointCommandLine(
+            nullptr,
+            0,
+            sessionOptions,
+            SLANG_COUNT_OF(sessionOptions),
+            &linkFmad,
+            1,
+            commandLine));
+        if (!_contains(commandLine, "-Xnvrtc --gpu-architecture=compute_86"))
+            return SLANG_FAIL;
+        if (!_contains(commandLine, "-Xnvrtc --fmad=false"))
+            return SLANG_FAIL;
+    }
+
+    // Without link-time options the session argument still appears, and the link-time
+    // options appear without a session argument.
+    {
+        slang::CompilerOptionEntry sessionOptions[] = {debugInfo};
+        String commandLine;
+        SLANG_RETURN_ON_FAIL(_getSpirvDebugEntryPointCommandLine(
+            nullptr,
+            0,
+            sessionOptions,
+            SLANG_COUNT_OF(sessionOptions),
+            &linkFmad,
+            1,
+            commandLine));
+        if (!_contains(commandLine, "-Xnvrtc --fmad=false"))
+            return SLANG_FAIL;
+    }
+    {
+        slang::CompilerOptionEntry sessionOptions[] = {debugInfo, sessionArchitecture};
+        String commandLine;
+        SLANG_RETURN_ON_FAIL(_getSpirvDebugEntryPointCommandLine(
+            nullptr,
+            0,
+            sessionOptions,
+            SLANG_COUNT_OF(sessionOptions),
+            nullptr,
+            0,
+            commandLine));
+        if (!_contains(commandLine, "-Xnvrtc --gpu-architecture=compute_86"))
+            return SLANG_FAIL;
+    }
+
+    // A target-level argument batch composes between the session's and the program's, in
+    // that order.
+    {
+        slang::CompilerOptionEntry targetDisableWarnings = _makeString2CompilerOption(
+            slang::CompilerOptionName::DownstreamArgs,
+            "nvrtc",
+            "--disable-warnings");
+        slang::CompilerOptionEntry sessionOptions[] = {debugInfo, sessionArchitecture};
+        String commandLine;
+        SLANG_RETURN_ON_FAIL(_getSpirvDebugEntryPointCommandLine(
+            &targetDisableWarnings,
+            1,
+            sessionOptions,
+            SLANG_COUNT_OF(sessionOptions),
+            &linkFmad,
+            1,
+            commandLine));
+        auto commandLineSlice = commandLine.getUnownedSlice();
+        Index sessionPos =
+            commandLineSlice.indexOf(UnownedStringSlice("--gpu-architecture=compute_86"));
+        Index targetPos = commandLineSlice.indexOf(UnownedStringSlice("--disable-warnings"));
+        Index programPos = commandLineSlice.indexOf(UnownedStringSlice("--fmad=false"));
+        if (sessionPos < 0 || targetPos < 0 || programPos < 0)
+            return SLANG_FAIL;
+        if (!(sessionPos < targetPos && targetPos < programPos))
+            return SLANG_FAIL;
+    }
+
+    return SLANG_OK;
+}
+
 SLANG_UNIT_TEST(SlangcReadFromStdin)
 {
     SLANG_CHECK(SLANG_SUCCEEDED(_testSlangStdin(unitTestContext)));
@@ -2291,6 +2477,7 @@ SLANG_UNIT_TEST(SlangcReadFromStdin)
     SLANG_CHECK(SLANG_SUCCEEDED(_testMultiStringOptionHashIsDelimited()));
     SLANG_CHECK(SLANG_SUCCEEDED(_testCompilerOptionHashIsInsertionOrderIndependent()));
     SLANG_CHECK(SLANG_SUCCEEDED(_testLinkTimeOptionsAffectCompilerOptionHash()));
+    SLANG_CHECK(SLANG_SUCCEEDED(_testLinkTimeDownstreamArgsComposeWithSessionArgs()));
 }
 
 SLANG_UNIT_TEST(SlangcCoverageManifestOutputMetalLib)
