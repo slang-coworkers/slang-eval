@@ -119,6 +119,15 @@ public:
 private:
     RefPtr<IRModule> createIRModuleForLayout(DiagnosticSink* sink);
 
+    /// Seed this program's option set with the session's and then the target's `DownstreamArgs`
+    /// entries. The constructor's `overrideWith` of the program's own options appends the
+    /// program's entries afterwards, so a downstream tool receives the session's, the target's
+    /// and the program's (for example link-time) arguments in that order, without any of them
+    /// merged. `DownstreamArgs` is level-local (see `CompilerOptionSet::isLevelLocal`), so the
+    /// levels are combined only here, and no level can drop or replace another level's
+    /// arguments for the same tool.
+    void composeDownstreamArgs();
+
     // The program being compiled or laid out
     ComponentType* m_program;
 

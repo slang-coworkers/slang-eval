@@ -25,6 +25,11 @@ Module::Module(Linkage* linkage, ASTBuilder* astBuilder)
         m_astBuilder = linkage->getASTBuilder();
     }
     getOptionSet() = linkage->m_optionSet;
+    // The wholesale copy must keep only the module's own options: `DownstreamArgs` is
+    // level-local (see `CompilerOptionSet::isLevelLocal`), and `TargetProgram` composes the
+    // session's arguments from the linkage's own set, so a copy kept here would reach the
+    // tool twice. `computeDigest` re-adds them to the module's cache key.
+    getOptionSet().dropLevelLocal();
     addModuleDependency(this);
 }
 
@@ -55,6 +60,20 @@ SHA1::Digest Module::computeDigest()
         auto version = String(getBuildTagString());
         digestBuilder.append(version);
         getOptionSet().buildHash(digestBuilder);
+
+        // The session's downstream arguments are level-local (see
+        // `CompilerOptionSet::isLevelLocal`), so they are no longer part of the module's own
+        // option set, but they stay part of its cache key: hashing more can only turn a cache
+        // hit into a miss, never a miss into a false hit, and dropping them would make the
+        // digest depend on an internal split of the option set rather than on what the caller
+        // asked for.
+        if (auto sessionDownstreamArgs =
+                getLinkage()->m_optionSet.options.tryGetValue(CompilerOptionName::DownstreamArgs))
+        {
+            CompilerOptionSet downstreamArgs;
+            downstreamArgs.add(CompilerOptionName::DownstreamArgs, *sessionDownstreamArgs);
+            downstreamArgs.buildHash(digestBuilder);
+        }
 
         auto fileDependencies = getFileDependencies();
 

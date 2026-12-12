@@ -95,6 +95,34 @@ struct CompilerOptionSet
 
     static bool allowDuplicate(CompilerOptionName name);
 
+    /// An option whose entries accumulate separately per option level instead of merging by
+    /// key when levels combine. `DownstreamArgs` is the only such option: one entry names a
+    /// downstream tool (in `stringValue`) and carries that level's arguments for it (in
+    /// `stringValue2`), so an entry from one level is never a duplicate of another level's
+    /// entry for the same tool. Consider a session holding `-Xnvrtc --gpu-architecture=compute_86`
+    /// while `linkWithOptions` adds `-Xnvrtc --fmad=false`: merging the two levels by tool
+    /// name would keep only one of the two argument batches. The set-level operations keep
+    /// each level's list to itself (`add` appends entries verbatim, `inheritFrom` skips them,
+    /// `dropLevelLocal` removes them from a wholesale copy), and `TargetProgram` composes the
+    /// levels it knows about in a defined order, so every level's arguments reach the tool.
+    /// Conflicting same-tool flags are appended too; the composed order (session, target, then
+    /// program) defines their precedence.
+    static bool isLevelLocal(CompilerOptionName name)
+    {
+        switch (name)
+        {
+        case CompilerOptionName::DownstreamArgs:
+            return true;
+        }
+        return false;
+    }
+
+    /// Remove the entries of every level-local option (see `isLevelLocal`). A wholesale copy
+    /// of another level's option set (`operator=`) must drop them so the copy carries only the
+    /// options that belong to the new level alone; a copy that kept level-local entries would
+    /// hand the level-composition step in `TargetProgram` the same entries twice.
+    void dropLevelLocal();
+
     /// Append a CLI-like reconstruction of the stored options to `sb`, for the descriptive command
     /// line embedded in debug info. Only the option kinds it explicitly handles are emitted; it
     /// reports what is stored (which for some options is a default materialized during option
@@ -144,6 +172,14 @@ struct CompilerOptionSet
     {
         if (auto v = options.tryGetValue(name))
         {
+            // Level-local options accumulate entries from every level (see `isLevelLocal`),
+            // so append them all: matching an incoming entry against a stored one by key would
+            // drop or overwrite another level's arguments for the same tool.
+            if (isLevelLocal(name))
+            {
+                v->addRange(value);
+                return;
+            }
             for (auto element : value)
             {
                 Index index = v->findFirstIndex(
@@ -189,6 +225,11 @@ struct CompilerOptionSet
     {
         for (auto& kv : other.options)
         {
+            // Level-local options are composed by `TargetProgram` from each level's own set
+            // (see `isLevelLocal`), never inherited: an inherited copy would either drop or
+            // duplicate another level's entries for the same tool.
+            if (isLevelLocal(kv.key))
+                continue;
             if (allowDuplicate(kv.key))
                 add(kv.key, kv.value, false);
             else

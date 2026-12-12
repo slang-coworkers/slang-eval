@@ -474,6 +474,18 @@ bool CompilerOptionSet::allowDuplicate(CompilerOptionName name)
     }
     return false;
 }
+void CompilerOptionSet::dropLevelLocal()
+{
+    List<CompilerOptionName> levelLocalNames;
+    for (auto& kv : options)
+    {
+        if (isLevelLocal(kv.key))
+            levelLocalNames.add(kv.key);
+    }
+    for (auto name : levelLocalNames)
+        options.remove(name);
+}
+
 CompilerOptionValue Slang::CompilerOptionSet::getDefault(CompilerOptionName name)
 {
     switch (name)

@@ -47,6 +47,11 @@ TargetRequest::TargetRequest(Linkage* linkage, CodeGenTarget format)
     : linkage(linkage)
 {
     optionSet = linkage->m_optionSet;
+    // The wholesale copy must keep only this level's options: `DownstreamArgs` is
+    // level-local (see `CompilerOptionSet::isLevelLocal`), and `TargetProgram` composes the
+    // session's arguments from the linkage's own set, so a copy kept here would reach the
+    // tool twice.
+    optionSet.dropLevelLocal();
     optionSet.add(CompilerOptionName::Target, format);
 }
 
