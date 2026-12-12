@@ -470,6 +470,19 @@ class ClassDecl : public AggTypeDecl
     FIDDLE(...)
 };
 
+// An HLSL `class` declaration. HLSL spells a struct-like value type with the
+// `class` keyword while giving it struct semantics: members and bases are
+// public for both spellings, and explicit access specifiers are reserved
+// keywords that current DXC rejects. Deriving from `StructDecl` reuses the
+// struct checking and lowering paths unchanged; the distinct node records the
+// construct the programmer wrote, keeping Slang-dialect `class` declarations
+// on the reference-type `ClassDecl`.
+FIDDLE()
+class HLSLClassDecl : public StructDecl
+{
+    FIDDLE(...)
+};
+
 FIDDLE()
 class GLSLInterfaceBlockDecl : public AggTypeDecl
 {
