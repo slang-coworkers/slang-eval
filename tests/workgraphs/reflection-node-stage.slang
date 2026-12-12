@@ -16,3 +16,4 @@ void main(DispatchNodeInputRecord<GridData> input)
 
 //CHECK: "name": "main",
 //CHECK-NEXT: "stage": "node",
+//CHECK: "threadGroupSize": [1, 1, 1]
