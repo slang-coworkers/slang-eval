@@ -11666,6 +11666,12 @@ bool SemanticsVisitor::checkInterfaceConformance(
         if (as<InterfaceDefaultImplDecl>(requiredMemberDecl.getDecl()))
             continue;
         ensureDecl(requiredMemberDecl, DeclCheckState::ReadyForReference);
+        // An empty declaration (a stray `;` in the interface body) is not a
+        // requirement: it names no member, so lookup could never satisfy it.
+        // It still carries attributes, and `ensureDecl` above has already
+        // validated those, so skipping it here loses no checking.
+        if (as<EmptyDecl>(requiredMemberDecl.getDecl()))
+            continue;
         auto requiredMemberDeclRef = m_astBuilder->getLookupDeclRef(
             subTypeConformsToSuperInterfaceWitness,
             requiredMemberDecl.getDecl());
