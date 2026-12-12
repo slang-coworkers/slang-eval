@@ -2354,6 +2354,40 @@ void sendRefreshRequests(JSONRPCConnection* connection)
     connection->sendCall(UnownedStringSlice("workspace/inlayHint/refresh"), JSONValue::makeInt(0));
 }
 
+// Per the LSP workspace/configuration contract, a client answers null for a section it has no
+// value for, and the same null can appear in didChangeConfiguration settings for a key that is
+// not configured. A null setting means "not configured", so the appliers below restore the
+// setting's default instead of converting the null: JSONToNativeConverter maps a null bool to
+// false and a null string to "", which silently overrides defaults. Consider
+// `slang.searchInAllWorkspaceDirectories`, whose default is true: an editor such as Zed answers
+// null for it, the null converted to false, and the language server stopped resolving
+// `#include` across the workspace until the included file itself was opened.
+static bool isNullConfigValue(const JSONValue& value)
+{
+    return value.getKind() == JSONValue::Kind::Null;
+}
+
+// Convert a configuration setting into `out` with the semantics shared by the appliers: an
+// absent (invalid) JSONValue leaves `out` untouched, a null value (see isNullConfigValue)
+// restores `defaultValue`, and any other value converts through `converter`. An absent value
+// must not reach the converter directly: for a bool destination it ends up in
+// JSONValue::asBool, which asserts on a value that is not a bool, null or number.
+template<typename T>
+static void convertConfigValueOrDefault(
+    JSONToNativeConverter& converter,
+    const JSONValue& value,
+    const T& defaultValue,
+    T& out)
+{
+    if (isNullConfigValue(value))
+    {
+        out = defaultValue;
+        return;
+    }
+    if (value.isValid())
+        converter.convert(value, &out);
+}
+
 void LanguageServer::updatePredefinedMacros(const JSONValue& macros)
 {
     if (macros.isValid())
@@ -2390,18 +2424,13 @@ void LanguageServer::updateSearchPaths(const JSONValue& value)
 
 void LanguageServer::updateSearchInWorkspace(const JSONValue& value)
 {
-    if (value.isValid())
+    auto container = m_connection->getContainer();
+    JSONToNativeConverter converter(container, &m_typeMap, m_connection->getSink());
+    bool searchInWorkspace = m_core.m_workspace->searchInWorkspace;
+    convertConfigValueOrDefault(converter, value, true, searchInWorkspace);
+    if (m_core.m_workspace->updateSearchInWorkspace(searchInWorkspace))
     {
-        auto container = m_connection->getContainer();
-        JSONToNativeConverter converter(container, &m_typeMap, m_connection->getSink());
-        bool searchPaths;
-        if (SLANG_SUCCEEDED(converter.convert(value, &searchPaths)))
-        {
-            if (m_core.m_workspace->updateSearchInWorkspace(searchPaths))
-            {
-                sendRefreshRequests(m_connection);
-            }
-        }
+        sendRefreshRequests(m_connection);
     }
 }
 
@@ -2440,24 +2469,40 @@ void LanguageServer::updateFormattingOptions(
 {
     auto container = m_connection->getContainer();
     JSONToNativeConverter converter(container, &m_typeMap, m_connection->getSink());
-    if (enableFormatOnType.isValid())
-        converter.convert(enableFormatOnType, &m_core.m_formatOptions.enableFormatOnType);
-    if (clangFormatLoc.isValid())
-        converter.convert(clangFormatLoc, &m_core.m_formatOptions.clangFormatLocation);
-    if (clangFormatStyle.isValid())
-        converter.convert(clangFormatStyle, &m_core.m_formatOptions.style);
-    if (clangFormatFallbackStyle.isValid())
-        converter.convert(clangFormatFallbackStyle, &m_core.m_formatOptions.fallbackStyle);
-    if (allowLineBreakOnType.isValid())
-        converter.convert(
-            allowLineBreakOnType,
-            &m_core.m_formatOptions.allowLineBreakInOnTypeFormatting);
-    if (allowLineBreakInRange.isValid())
-        converter.convert(
-            allowLineBreakInRange,
-            &m_core.m_formatOptions.allowLineBreakInRangeFormatting);
-    if (m_core.m_formatOptions.style.getLength() == 0)
-        m_core.m_formatOptions.style = Slang::FormatOptions().style;
+    const FormatOptions defaultFormatOptions;
+    auto& formatOptions = m_core.m_formatOptions;
+    convertConfigValueOrDefault(
+        converter,
+        enableFormatOnType,
+        defaultFormatOptions.enableFormatOnType,
+        formatOptions.enableFormatOnType);
+    convertConfigValueOrDefault(
+        converter,
+        clangFormatLoc,
+        defaultFormatOptions.clangFormatLocation,
+        formatOptions.clangFormatLocation);
+    convertConfigValueOrDefault(
+        converter,
+        clangFormatStyle,
+        defaultFormatOptions.style,
+        formatOptions.style);
+    convertConfigValueOrDefault(
+        converter,
+        clangFormatFallbackStyle,
+        defaultFormatOptions.fallbackStyle,
+        formatOptions.fallbackStyle);
+    convertConfigValueOrDefault(
+        converter,
+        allowLineBreakOnType,
+        defaultFormatOptions.allowLineBreakInOnTypeFormatting,
+        formatOptions.allowLineBreakInOnTypeFormatting);
+    convertConfigValueOrDefault(
+        converter,
+        allowLineBreakInRange,
+        defaultFormatOptions.allowLineBreakInRangeFormatting,
+        formatOptions.allowLineBreakInRangeFormatting);
+    if (formatOptions.style.getLength() == 0)
+        formatOptions.style = defaultFormatOptions.style;
 }
 
 void LanguageServer::updateInlayHintOptions(
@@ -2468,8 +2513,8 @@ void LanguageServer::updateInlayHintOptions(
     JSONToNativeConverter converter(container, &m_typeMap, m_connection->getSink());
     bool showDeducedType = false;
     bool showParameterNames = false;
-    converter.convert(deducedTypes, &showDeducedType);
-    converter.convert(parameterNames, &showParameterNames);
+    convertConfigValueOrDefault(converter, deducedTypes, false, showDeducedType);
+    convertConfigValueOrDefault(converter, parameterNames, false, showParameterNames);
     if (showDeducedType != m_core.m_inlayHintOptions.showDeducedType ||
         showParameterNames != m_core.m_inlayHintOptions.showParameterNames)
     {
