@@ -369,10 +369,17 @@ void SemanticsVisitor::diagnoseDeprecatedAndRemovedDeclRefUsage(
     // What we do instead is see if there's already been a declRef
     // constructed for this expression and rest assured that it's already
     // had a diagnostic emitted.
+    //
+    // The function expression must name the same declaration for that to
+    // hold: for a constructor call, the function expression names the
+    // *type* being constructed, not the constructor being referenced, so
+    // the declaration usage diagnostics would otherwise never be emitted
+    // for a `[deprecated]` or `[RemovedSince]` constructor.
     auto originalAppExpr = as<AppExprBase>(originalExpr);
     auto originalAppFunDecl =
         originalAppExpr ? as<DeclRefExpr>(originalAppExpr->functionExpr) : nullptr;
-    if (originalAppFunDecl && originalAppFunDecl->declRef)
+    if (originalAppFunDecl && originalAppFunDecl->declRef &&
+        originalAppFunDecl->declRef.getDecl() == declRef.getDecl())
     {
         return;
     }
