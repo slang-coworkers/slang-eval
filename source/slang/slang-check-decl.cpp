@@ -7568,7 +7568,9 @@ static void removeLookupItemsThatCannotActAsReceiver(
 
         // The receiver type each item can accept: for a callable, its own `this`
         // type; for anything else (e.g. a field found under the same name), the
-        // `this` type of the container it was declared in.
+        // `this` type of the container it was declared in. A generic-wrapped
+        // callable (a `GenericDecl` lookup item) also takes the container path,
+        // which yields the same `this` type as the callable it wraps.
         Type* memberThisType = nullptr;
         if (auto funcDeclRef = calleeDeclRef.as<FunctionDeclBase>())
         {
