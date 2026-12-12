@@ -1652,6 +1652,18 @@ Expr* SemanticsVisitor::CompleteOverloadCandidate(
             break;
         }
 
+        // A call resolved to a callee expression that is itself erroneous is erroneous.
+        // Checking the callee reference has already reported its error (for example an
+        // instance method named from a static function yields E30100 and an error-typed
+        // reference), so we propagate that error instead of completing the call. A
+        // completed call would carry the candidate's healthy result type, and downstream
+        // checks — the `try` clause checks, a member access on the call result — would
+        // cascade new diagnostics off a value that was never valid to produce.
+        if (baseExpr && IsErrorExpr(baseExpr))
+        {
+            return CreateErrorExpr(context.originalExpr);
+        }
+
         switch (candidate.flavor)
         {
         case OverloadCandidate::Flavor::Func:
