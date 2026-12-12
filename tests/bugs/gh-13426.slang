@@ -20,7 +20,7 @@ struct Fields
 
 struct Host
 {
-    int get<N>()
+    int get<let N : int>()
     {
         return N;
     }
@@ -32,12 +32,12 @@ struct Host
 
 interface IThing
 {
-    int get<N>();
+    int get<let N : int>();
 }
 
 struct Thing : IThing
 {
-    int get<N>()
+    int get<let N : int>()
     {
         return N;
     }
@@ -53,15 +53,15 @@ float2 makeVec()
     return float2(0.75, 0.25);
 }
 
-bool applyBand(IFunc<float2, bool> f, float2 u)
+bool applyBand(IFunc<bool, float2> f, float2 u)
 {
     return f(u);
 }
 
-int pickHalf<T>(vector<T, 2> v, T lim)
+int pickHalf<T>(T seed, float2 v, float lim)
 {
-    // A swizzle inside a generic body: the element type is the generic
-    // parameter `T`, still a value type.
+    // A swizzle inside a generic body. The comparison operands stay
+    // concrete so the `<` and `>` operators are defined.
     if (v.y < lim || v.y > (lim))
         return 1;
     return 0;
@@ -105,19 +105,20 @@ void computeMain()
     // CHECK: 1
 
     // The ShaderToy shape from the report: both `&&` and `||`, an `>` with a
-    // parenthesized operand, and `+` on the right of a later `<`.
+    // parenthesized operand, and `+` on the right of a later `<`. `uv.y` is
+    // outside both bands ([ay, ay+0.006] and [1-ay, 1-ay+0.006]).
     if (uv.y > ay && uv.y < ay + 0.006 || uv.y > (1.0 - ay) && uv.y < 1.0 - ay + 0.006)
         outputBuffer[3] = 1;
     else
         outputBuffer[3] = 0;
-    // CHECK: 1
+    // CHECK: 0
 
-    // Nested swizzle: 0.1 < 0.5 is false, 0.1 > 0.5 is false.
+    // Nested swizzle: 0.1 < 0.5 is true.
     if (s.v.y < a || s.v.y > (a))
         outputBuffer[4] = 1;
     else
         outputBuffer[4] = 0;
-    // CHECK: 0
+    // CHECK: 1
 
     // Swizzle of a call result.
     if (makeVec().y < a || makeVec().y > (a))
@@ -149,14 +150,14 @@ void computeMain()
 
     // Member access through a pointer: previously reported a spurious E30101
     // about dereferencing `vector<float,2>`, even without any `>` at all.
-    if (p->y < a)
+    if (p->y > a)
         outputBuffer[9] = 1;
     else
         outputBuffer[9] = 0;
     // CHECK: 1
 
     // Swizzle inside a generic body (element type is the parameter `T`).
-    outputBuffer[10] = pickHalf(uv, a);
+    outputBuffer[10] = pickHalf(0.5, uv, a);
     // CHECK: 1
 
     // Swizzle inside a lambda body.

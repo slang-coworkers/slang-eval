@@ -3028,10 +3028,35 @@ static Expr* tryParseGenericApp(Parser* parser, Expr* base)
                 }
             }
         }
-
-        if (as<MemberExpr>(base) &&
-            (as<DeclRefExpr>(checkedBase) || as<OverloadedExpr>(checkedBase)))
+        else if (as<DeclRefType>(checkedBase->type.type))
         {
+            // A checked expression whose type is a `DeclRefType` computes a value: a
+            // swizzle (`uv.y`), a tuple element (`t._0`), a struct field, or a builtin
+            // scalar, vector or matrix (they all derive from `DeclRefType`). A value
+            // never takes generic arguments, so the `<` that follows is less-than.
+            // Expressions that name something instead of computing a value — a type,
+            // namespace, function, generic or overload set — have a kind-like type such
+            // as `TypeType` or `NamespaceType`, which never derives from `DeclRefType`,
+            // so they keep the speculative parse below. A wrapper such as the `LetExpr`
+            // that `CheckTerm` adds for a temporary takes the type of its body, so a
+            // value-producing wrapper is classified here too.
+            baseKind = BaseGenericKind::NonGeneric;
+        }
+
+        if (as<MemberExpr>(base) && baseKind != BaseGenericKind::Unknown)
+        {
+            // Checking a `MemberExpr` rewrites the node in place: `p->y` gets its base
+            // replaced with the implicit `*p`, and an interface-typed base is opened.
+            // Discarding the checked node now would leave the unchecked one to be
+            // checked again later, and that re-check would see the rewritten base and
+            // diagnose `->` applied to a non-pointer (for `float2* p`, `if (p->y < a)`
+            // would report that `vector<float,2>` cannot be dereferenced). Once the
+            // kind is decided we therefore keep the checked node. While the kind is
+            // still `Unknown` we keep the unchecked one: the speculative parse below
+            // hands `base` to generic-application checking, which accepts only a
+            // `DeclRefExpr` or an `OverloadedExpr`, and an undecided result may be a
+            // `LetExpr` wrapper (for example the member lookup in `h.o.get<4>()` with
+            // an interface-typed `o`), which that path rejects.
             base = checkedBase;
         }
     }
