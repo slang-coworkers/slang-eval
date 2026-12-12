@@ -6954,7 +6954,17 @@ Stmt* parseCompileTimeForStmt(Parser* parser)
     stmt->scopeDecl = scopeDecl;
 
 
-    parser->ReadToken("for");
+    Token forTok = parser->ReadToken("for");
+
+    if (parser->currentModule->languageVersion >= SLANG_LANGUAGE_VERSION_202C)
+    {
+        parser->sink->diagnose(Diagnostics::CompileTimeForIsRemoved{.location = forTok.loc});
+    }
+    else if (parser->currentModule->languageVersion >= SLANG_LANGUAGE_VERSION_2025)
+    {
+        parser->sink->diagnose(Diagnostics::CompileTimeForIsDeprecated{.location = forTok.loc});
+    }
+
     parser->ReadToken(TokenType::LParent);
 
     NameLoc varNameAndLoc = expectIdentifier(parser);
