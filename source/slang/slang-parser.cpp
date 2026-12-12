@@ -7466,7 +7466,16 @@ Stmt* Parser::parseBlockStatement(AllowCaseDefaultStatements allowCaseDefault)
     };
     while (!AdvanceIfMatch(this, MatchedTokenType::CurlyBraces, &closingBraceToken))
     {
-        if (lookAheadTokenAfterModifiers(this, "struct"))
+        // A statement-leading `struct` is always a type declaration, and so is a
+        // statement-leading `class` in the HLSL dialect, where the keyword
+        // declares a struct-like value type. The general statement parser
+        // disambiguates declarations from expressions by tentatively parsing a
+        // type, but that path diagnoses a type-specifier declaration as "not
+        // allowed here", so these keywords need to be routed to the declaration
+        // parser up front.
+        if (lookAheadTokenAfterModifiers(this, "struct") ||
+            (getSourceLanguage() == SourceLanguage::HLSL &&
+             lookAheadTokenAfterModifiers(this, "class")))
         {
             auto declBase = ParseDecl(this, scopeDecl);
             if (auto declGroup = as<DeclGroup>(declBase))
