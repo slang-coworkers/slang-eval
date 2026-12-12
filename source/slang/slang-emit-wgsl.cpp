@@ -1601,6 +1601,29 @@ bool WGSLSourceEmitter::tryEmitInstExprImpl(IRInst* inst, const EmitOpInfo& inOu
         }
         break;
 
+    case kIROp_Less:
+    case kIROp_Greater:
+    case kIROp_Leq:
+    case kIROp_Geq:
+        {
+            // Consider `f(a < b, a > b)`: WGSL's template-list discovery reads
+            // `a <` as opening a template list, and a `>` or `>=` at the same
+            // parenthesis depth closes it, even across a `,`, so the text
+            // `a<b, a>` parses as a templated identifier and the module fails to
+            // load. A `)` discards any candidate opened inside it, so wrapping
+            // every relational comparison in parentheses makes the emitted text
+            // unambiguous wherever it appears, including argument lists. Inside
+            // those parentheses the operands need only `General` precedence.
+            // `<=` cannot open a template list, but we treat all four relational
+            // operators alike so the rule stays simple.
+            // https://www.w3.org/TR/WGSL/#template-lists-sec
+            m_writer->emit("(");
+            defaultEmitInstExpr(inst, getInfo(EmitOp::General));
+            m_writer->emit(")");
+            return true;
+        }
+        break;
+
     case kIROp_Rsh:
     case kIROp_Lsh:
         {
