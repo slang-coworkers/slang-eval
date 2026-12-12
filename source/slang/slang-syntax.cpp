@@ -235,6 +235,12 @@ void printDiagnosticArg(StringBuilder& sb, ASTNodeType nodeType)
     case ASTNodeType::StructDecl:
         sb << "struct";
         break;
+    // An HLSLClassDecl is named separately from a Slang `class` because the two
+    // constructs have different semantics, and a nesting diagnostic that says
+    // only "class" would suggest the reference-type rule applies.
+    case ASTNodeType::HLSLClassDecl:
+        sb << "HLSL-style class";
+        break;
     case ASTNodeType::ClassDecl:
         sb << "class";
         break;

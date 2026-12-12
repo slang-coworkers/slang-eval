@@ -215,7 +215,8 @@ public:
     bool LookAheadToken(const char* string, int offset);
 
     void parseSourceFile(ContainerDecl* parentDecl);
-    Decl* ParseStruct();
+    Decl* ParseStruct(StructDecl* rs);
+    Decl* ParseStruct() { return ParseStruct(astBuilder->create<StructDecl>()); }
     ClassDecl* ParseClass();
     Decl* ParseGLSLInterfaceBlock();
     Stmt* ParseStatement(
@@ -3620,7 +3621,19 @@ static TypeSpec _parseSimpleTypeSpec(Parser* parser)
     }
     else if (parser->LookAheadToken("class"))
     {
-        auto decl = parser->ParseClass();
+        Decl* decl;
+        if (parser->getSourceLanguage() == SourceLanguage::HLSL)
+        {
+            // An HLSL `class` is a value type with struct semantics, so it
+            // shares the struct grammar and only spells the keyword
+            // differently; a distinct HLSLClassDecl node records the
+            // construct while reusing struct parsing.
+            decl = parser->ParseStruct(parser->astBuilder->create<HLSLClassDecl>());
+        }
+        else
+        {
+            decl = parser->ParseClass();
+        }
         typeSpec.decl = decl;
         typeSpec.expr = createDeclRefType(parser, decl);
         return typeSpec;
@@ -5511,6 +5524,7 @@ static bool shouldDeclBeCheckedForNestingValidity(ASTNodeType declType)
     {
     case ASTNodeType::ExtensionDecl:
     case ASTNodeType::StructDecl:
+    case ASTNodeType::HLSLClassDecl:
     case ASTNodeType::ClassDecl:
     case ASTNodeType::GLSLInterfaceBlockDecl:
     case ASTNodeType::EnumDecl:
@@ -5567,6 +5581,7 @@ static bool isDeclAllowed(bool languageServer, ASTNodeType parentType, ASTNodeTy
         case ASTNodeType::VarDecl:
         case ASTNodeType::LetDecl:
         case ASTNodeType::StructDecl:
+        case ASTNodeType::HLSLClassDecl:
         case ASTNodeType::ClassDecl:
         case ASTNodeType::EnumDecl:
         case ASTNodeType::GenericDecl:
@@ -5576,6 +5591,7 @@ static bool isDeclAllowed(bool languageServer, ASTNodeType parentType, ASTNodeTy
             return false;
         }
     case ASTNodeType::StructDecl:
+    case ASTNodeType::HLSLClassDecl:
     case ASTNodeType::ClassDecl:
     case ASTNodeType::EnumDecl:
         switch (declType)
@@ -5588,6 +5604,7 @@ static bool isDeclAllowed(bool languageServer, ASTNodeType parentType, ASTNodeTy
         case ASTNodeType::VarDecl:
         case ASTNodeType::LetDecl:
         case ASTNodeType::StructDecl:
+        case ASTNodeType::HLSLClassDecl:
         case ASTNodeType::ClassDecl:
         case ASTNodeType::EnumDecl:
         case ASTNodeType::EnumCaseDecl:
@@ -5638,6 +5655,7 @@ static bool isDeclAllowed(bool languageServer, ASTNodeType parentType, ASTNodeTy
         case ASTNodeType::VarDecl:
         case ASTNodeType::LetDecl:
         case ASTNodeType::StructDecl:
+        case ASTNodeType::HLSLClassDecl:
         case ASTNodeType::ClassDecl:
         case ASTNodeType::EnumDecl:
         case ASTNodeType::GenericDecl:
@@ -5682,6 +5700,7 @@ static bool isDeclAllowed(bool languageServer, ASTNodeType parentType, ASTNodeTy
         case ASTNodeType::SubscriptDecl:
         case ASTNodeType::PropertyDecl:
         case ASTNodeType::StructDecl:
+        case ASTNodeType::HLSLClassDecl:
         case ASTNodeType::ClassDecl:
         case ASTNodeType::EnumDecl:
         case ASTNodeType::InterfaceDecl:
@@ -5695,6 +5714,7 @@ static bool isDeclAllowed(bool languageServer, ASTNodeType parentType, ASTNodeTy
         switch (declType)
         {
         case ASTNodeType::StructDecl:
+        case ASTNodeType::HLSLClassDecl:
         case ASTNodeType::ClassDecl:
         case ASTNodeType::EnumDecl:
         case ASTNodeType::InterfaceDecl:
@@ -6611,10 +6631,12 @@ void Parser::parseSourceFile(ContainerDecl* program)
     currentScope = nullptr;
 }
 
-Decl* Parser::ParseStruct()
+Decl* Parser::ParseStruct(StructDecl* rs)
 {
-    StructDecl* rs = astBuilder->create<StructDecl>();
-    ReadToken("struct");
+    // An HLSL `class` is parsed here as a struct spelled with the `class`
+    // keyword, so the token to consume follows from the node the caller
+    // asked us to build.
+    ReadToken(as<HLSLClassDecl>(rs) ? "class" : "struct");
     FillPosition(rs);
 
     if (LookAheadToken(TokenType::LBracket))
