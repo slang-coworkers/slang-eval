@@ -16,8 +16,8 @@ RWStructuredBuffer<float> buf;
 
 [noinline] bool3 compare3(float a, float b)
 {
-    // The `>=` in the last argument closes a template list opened by the
-    // first `a <` just like a `>` does.
+    // The `>=` in the last argument closes a pending `<` candidate at the
+    // same depth, just like a `>` does.
     return bool3(a < b, b < a, a >= b);
 }
 
