@@ -2511,10 +2511,19 @@ void LanguageServer::updateInlayHintOptions(
 {
     auto container = m_connection->getContainer();
     JSONToNativeConverter converter(container, &m_typeMap, m_connection->getSink());
-    bool showDeducedType = false;
-    bool showParameterNames = false;
-    convertConfigValueOrDefault(converter, deducedTypes, false, showDeducedType);
-    convertConfigValueOrDefault(converter, parameterNames, false, showParameterNames);
+    const Slang::InlayHintOptions defaultInlayHintOptions;
+    bool showDeducedType = defaultInlayHintOptions.showDeducedType;
+    bool showParameterNames = defaultInlayHintOptions.showParameterNames;
+    convertConfigValueOrDefault(
+        converter,
+        deducedTypes,
+        defaultInlayHintOptions.showDeducedType,
+        showDeducedType);
+    convertConfigValueOrDefault(
+        converter,
+        parameterNames,
+        defaultInlayHintOptions.showParameterNames,
+        showParameterNames);
     if (showDeducedType != m_core.m_inlayHintOptions.showDeducedType ||
         showParameterNames != m_core.m_inlayHintOptions.showParameterNames)
     {
