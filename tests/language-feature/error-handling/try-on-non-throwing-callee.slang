@@ -52,5 +52,5 @@ int tryNonThrowingSubscript() throws MyError
     NonThrowingSubscript s;
     return try s[0];
 //CHECK:   ^^^ callee in 'try' does not throw
-//CHECK:   ^^^ 'get' called from a 'try' clause does not throw an error, make sure the callee is marked as 'throws'
+//CHECK:   ^^^ 'operator[]' called from a 'try' clause does not throw an error, make sure the callee is marked as 'throws'
 }

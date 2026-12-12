@@ -7791,18 +7791,28 @@ Expr* SemanticsExprVisitor::visitTryExpr(TryExpr* expr)
         return expr;
     }
 
-    auto funcCallee = as<FuncDecl>(callee->declRef.getDecl());
-    Stmt* catchStmt = nullptr;
-    if (funcCallee)
+    // The checked callee of an invoke names a callable typed as a `FuncType`
+    // (function, constructor, subscript/property accessor, ...) whose error
+    // type is substituted for this call site. We read the callee's error type
+    // from that `FuncType` — the same source of truth that
+    // `MustUseTryClauseToCallAThrowFunc` in `CheckInvokeExprWithCheckedOperands`
+    // uses for the reverse direction — so the two try/throws checks agree on
+    // the error type of every kind of callee.
+    auto calleeFuncType = as<FuncType>(callee->type);
+    if (!calleeFuncType)
     {
-        if (funcCallee->errorType->equals(m_astBuilder->getBottomType()))
-        {
-            getSink()->diagnose(
-                Diagnostics::TryInvokeCalleeShouldThrow{.callee = funcCallee, .expr = expr});
-            return expr;
-        }
-        catchStmt = findMatchingCatchStmt(funcCallee->errorType);
+        getSink()->diagnose(Diagnostics::CalleeOfTryCallMustBeFunc{.expr = expr});
+        return expr;
     }
+    auto calleeDecl = callee->declRef.getDecl();
+    auto calleeErrorType = calleeFuncType->getErrorType();
+    if (calleeErrorType->equals(m_astBuilder->getBottomType()))
+    {
+        getSink()->diagnose(
+            Diagnostics::TryInvokeCalleeShouldThrow{.callee = calleeDecl, .expr = expr});
+        return expr;
+    }
+    Stmt* catchStmt = findMatchingCatchStmt(calleeErrorType);
 
     if (FindOuterStmt<DeferStmt>(catchStmt))
     {
@@ -7825,11 +7835,11 @@ Expr* SemanticsExprVisitor::visitTryExpr(TryExpr* expr)
             getSink()->diagnose(Diagnostics::UncaughtTryCallInNonThrowFunc{.expr = expr});
             return expr;
         }
-        if (funcCallee && !parentFunc->errorType->equals(funcCallee->errorType))
+        if (!parentFunc->errorType->equals(calleeErrorType))
         {
             getSink()->diagnose(Diagnostics::ErrorTypeOfCalleeIncompatibleWithCaller{
-                .calleeErrorType = funcCallee->errorType,
-                .callee = funcCallee,
+                .calleeErrorType = calleeErrorType,
+                .callee = calleeDecl,
                 .callerErrorType = parentFunc->errorType,
                 .expr = expr});
             return expr;
