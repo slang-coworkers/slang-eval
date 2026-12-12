@@ -149,8 +149,8 @@ void computeMain()
     // CHECK: 1
 
     // Member access through a pointer: previously reported a spurious E30101
-    // about dereferencing `vector<float,2>`, even without any `>` at all.
-    if (p->y > a)
+    // about dereferencing `vector<float,2>` (0.75 > 0.5 makes the row true).
+    if (p->y < a || p->y > (a))
         outputBuffer[9] = 1;
     else
         outputBuffer[9] = 0;
