@@ -2747,7 +2747,8 @@ TestResult runLanguageServerTest(TestContext* context, TestInput& input)
     }
     else if (
         input.testOptions->commandOptions.containsKey("additional-search-path-order") ||
-        input.testOptions->commandOptions.containsKey("workspace-search-toggle"))
+        input.testOptions->commandOptions.containsKey("workspace-search-toggle") ||
+        input.testOptions->commandOptions.containsKey("null-config-response"))
     {
         auto fixtureDir = Path::getParentDirectory(fullPath);
         wsFolder.name = "workspace";
@@ -2793,6 +2794,56 @@ TestResult runLanguageServerTest(TestContext* context, TestInput& input)
     if (SLANG_FAILED(connection->getMessage(&initResult)))
     {
         return TestResult::Fail;
+    }
+
+    if (input.testOptions->commandOptions.containsKey("null-config-response"))
+    {
+        // Simulate an editor, such as Zed, that has no slang settings configured: after the
+        // `initialized` notification, answer every section of the server's
+        // workspace/configuration request with null instead of a value, the way a client that
+        // has nothing configured for those sections is expected to reply.
+        connection->sendCall(UnownedStringSlice("initialized"));
+        bool answeredConfigRequest = false;
+        while (!answeredConfigRequest)
+        {
+            if (SLANG_FAILED(connection->waitForResult(-1)))
+                return TestResult::Fail;
+            if (connection->getMessageType() != JSONRPCMessageType::Call)
+                return TestResult::Fail;
+            JSONRPCCall serverCall;
+            if (SLANG_FAILED(connection->getRPC(&serverCall)))
+                return TestResult::Fail;
+            if (serverCall.method == "client/registerCapability")
+                continue;
+            if (serverCall.method != "workspace/configuration")
+                return TestResult::Fail;
+            LanguageServerProtocol::ConfigurationParams configParams;
+            if (SLANG_FAILED(connection->toNativeArgsOrSendError(
+                    serverCall.params,
+                    &configParams,
+                    serverCall.id)))
+                return TestResult::Fail;
+            List<JSONValue> nullSettings;
+            nullSettings.setCount(configParams.items.getCount());
+            for (auto& setting : nullSettings)
+                setting = JSONValue::makeNull();
+            if (SLANG_FAILED(connection->sendResult(&nullSettings, serverCall.id)))
+                return TestResult::Fail;
+            answeredConfigRequest = true;
+        }
+        // A configuration reply that changes workspace state asks the client to refresh
+        // semantic tokens and inlay hints, two calls; a reply that only restores defaults asks
+        // for none. Drain up to the two refresh calls with a timeout so both replies pass.
+        for (Index i = 0; i < 2; ++i)
+        {
+            if (SLANG_FAILED(connection->waitForResult(2000)))
+                break;
+            if (connection->getMessageType() == JSONRPCMessageType::Call)
+            {
+                JSONRPCCall refreshCall;
+                connection->getRPC(&refreshCall);
+            }
+        }
     }
 
     // Configuration changes ask the client to refresh semantic tokens and inlay hints. Drain
