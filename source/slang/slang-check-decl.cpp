@@ -7522,6 +7522,78 @@ static void removeStaticLookupItems(LookupResult& lookupResult)
     }
 }
 
+/// Keep only the lookup-result items that can be referenced with `receiverArgExpr`
+/// playing the role of the implicit `this` receiver.
+///
+/// An ordinary member lookup runs on the type of its base expression, so downstream
+/// overload resolution never re-checks the receiver against the member's declaring
+/// type; it only type-checks the explicit arguments, and the lowered call passes the
+/// base along as `this`. The lookup that produced these items ran on the conforming
+/// type instead, so the receiver check has to happen here, before the call is built.
+/// Consider:
+///
+///     interface IHit
+///     {
+///         float value() { return 0.0; }
+///         static float value(Packed p) { return This.unpack(p).value(); }
+///     }
+///     struct Hit : IHit { override float value() { ... } }
+///
+/// The instance `Hit.value()` carries the same name as the static requirement, but a
+/// `Packed` argument cannot act as its receiver. Without this filter, the adaptation
+/// would bind the instance method to the static requirement, and the lowered call
+/// would pass the `Packed` argument where a `Hit` receiver is expected.
+static void removeLookupItemsThatCannotActAsReceiver(
+    LookupResult& lookupResult,
+    SemanticsVisitor* semantics,
+    QualType receiverArgType,
+    Expr* receiverArgExpr)
+{
+    List<LookupResultItem> newItems;
+    for (auto item : lookupResult)
+    {
+        // Resolve the member the call will actually invoke. A `FuncAliasDecl` is how
+        // the autodiff machinery satisfies `__associatedfunc` requirements with
+        // user-defined instance methods, so follow it to its target.
+        auto calleeDeclRef = item.declRef;
+        if (auto aliasDecl = as<FuncAliasDecl>(calleeDeclRef.getDecl()))
+        {
+            auto targetDeclRef = substituteDeclRef(
+                SubstitutionSet(calleeDeclRef),
+                semantics->getASTBuilder(),
+                aliasDecl->targetDeclRef);
+            if (targetDeclRef)
+                calleeDeclRef = targetDeclRef;
+        }
+
+        // The receiver type each item can accept: for a callable, its own `this`
+        // type; for anything else (e.g. a field found under the same name), the
+        // `this` type of the container it was declared in.
+        Type* memberThisType = nullptr;
+        if (auto funcDeclRef = calleeDeclRef.as<FunctionDeclBase>())
+        {
+            memberThisType = getTypeForThisExpr(semantics, funcDeclRef).type;
+        }
+        else if (auto containerDeclRef = calleeDeclRef.getParent())
+        {
+            memberThisType = semantics->calcThisType(containerDeclRef);
+        }
+
+        if (!memberThisType)
+            continue;
+        if (!semantics->canCoerce(memberThisType, receiverArgType, receiverArgExpr, nullptr))
+            continue;
+        newItems.add(item);
+    }
+
+    lookupResult.items = newItems;
+    lookupResult.item = LookupResultItem();
+    if (lookupResult.items.getCount() > 0)
+    {
+        lookupResult.item = lookupResult.items[0];
+    }
+}
+
 // Returns true if declRef points to an interface method requirement that has a default
 // implementation.
 HasInterfaceDefaultImplModifier* hasDefaultImpl(DeclRef<Decl> declRef)
@@ -7655,9 +7727,11 @@ bool SemanticsVisitor::trySynthesizeMethodRequirementWitness(
         removeNonStaticLookupItems(baseOverloadedExpr->lookupResult2);
 
         // If no static candidates remain, check if a non-static method can satisfy
-        // this static requirement when the first parameter type matches the conforming
-        // type (i.e. the 'This' type). In that case, we can synthesize a static wrapper
-        // that calls the non-static method on the first argument.
+        // this static requirement when the first parameter can act as the receiver
+        // of a member call to it (the typical spelling is a `This`-typed parameter,
+        // which after substitution is the conforming type itself). In that case, we
+        // can synthesize a static wrapper that calls the non-static method on the
+        // first argument.
         //
         // E.g.:
         //      interface IFoo { static int method(This val, int x); }
@@ -7671,6 +7745,14 @@ bool SemanticsVisitor::trySynthesizeMethodRequirementWitness(
             // Restore the full lookup result and keep only non-static items.
             baseOverloadedExpr->lookupResult2 = lookupResult;
             removeStaticLookupItems(baseOverloadedExpr->lookupResult2);
+            // The first parameter will become the receiver of the member call, so
+            // only members that can actually take it as `this` are adaptable; the
+            // rest must not displace the requirement's default implementation.
+            removeLookupItemsThatCannotActAsReceiver(
+                baseOverloadedExpr->lookupResult2,
+                this,
+                synArgs[0]->type,
+                synArgs[0]);
             if (baseOverloadedExpr->lookupResult2.isValid())
             {
                 nonStaticSatisfiesStatic = true;
