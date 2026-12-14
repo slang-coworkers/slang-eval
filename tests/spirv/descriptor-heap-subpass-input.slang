@@ -27,6 +27,7 @@
 //MS: OpLoad %[[SUBPASS_IMAGE]]
 //MS: OpImageRead %v4float {{.*}} Sample %int_1
 
+//HANDLE: OpCapability InputAttachment
 //HANDLE: OpCapability DescriptorHeapEXT
 //HANDLE: %[[SUBPASS_IMAGE:[0-9]+]] = OpTypeImage %float SubpassData 2 0 0 2 Unknown
 //HANDLE: OpUntypedAccessChainKHR
