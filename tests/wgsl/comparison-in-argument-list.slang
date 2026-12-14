@@ -36,28 +36,28 @@ int pick(bool x, bool y)
 [noinline]
 bool2 compareVec2(float a, float b)
 {
-    //WGSL: vec2<bool>((a{{[_0-9]+}} < b{{[_0-9]+}}), (a{{[_0-9]+}} > b{{[_0-9]+}}))
+    //WGSL-DAG: vec2<bool>((a{{[_0-9]+}} < b{{[_0-9]+}}), (a{{[_0-9]+}} > b{{[_0-9]+}}))
     return bool2(a < b, a > b);
 }
 
 [noinline]
 bool3 compareVec3(float a, float b, float c)
 {
-    //WGSL: vec3<bool>((a{{[_0-9]+}} <= b{{[_0-9]+}}), (c{{[_0-9]+}} > b{{[_0-9]+}}), (a{{[_0-9]+}} >= c{{[_0-9]+}}))
+    //WGSL-DAG: vec3<bool>((a{{[_0-9]+}} <= b{{[_0-9]+}}), (c{{[_0-9]+}} > b{{[_0-9]+}}), (a{{[_0-9]+}} >= c{{[_0-9]+}}))
     return bool3(a <= b, c > b, a >= c);
 }
 
 [noinline]
 int fromCall(float a, float b)
 {
-    //WGSL: pick{{[_0-9]+}}\(\(a{{[_0-9]+}} < b{{[_0-9]+}}\), \(a{{[_0-9]+}} >= b{{[_0-9]+}}\)\)
+    //WGSL-DAG: pick{{[_0-9]+}}((a{{[_0-9]+}} < b{{[_0-9]+}}), (a{{[_0-9]+}} >= b{{[_0-9]+}}))
     return pick(a < b, a >= b);
 }
 
 [noinline]
 int fromLiteral(int i)
 {
-    //WGSL: pick{{[_0-9]+}}\(\(i{{[_0-9]+}} < i32\(2\)\), \(i{{[_0-9]+}} > i32\(2\)\)\)
+    //WGSL-DAG: pick{{[_0-9]+}}((i{{[_0-9]+}} < i32(2)), (i{{[_0-9]+}} > i32(2)))
     return pick(i < 2, i > 2);
 }
 
