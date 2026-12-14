@@ -2201,22 +2201,13 @@ struct SPIRVEmitContext : public SourceEmitterBase, public SPIRVEmitSharedContex
                         IRSizeAndAlignment sizeAndAlignment;
                         uint32_t stride;
 
-                        if (auto layout = valueType->findDecoration<IRSizeAndAlignmentDecoration>())
-                        {
-                            auto rule = IRTypeLayoutRules::get(layout->getLayoutName());
-                            getSizeAndAlignment(
-                                m_targetRequest,
-                                rule,
-                                valueType,
-                                &sizeAndAlignment);
-                        }
-                        else
-                        {
-                            getNaturalSizeAndAlignment(
-                                m_targetRequest,
-                                valueType,
-                                &sizeAndAlignment);
-                        }
+                        IRTypeLayoutRuleName layoutRuleName = IRTypeLayoutRuleName::Natural;
+                        tryGetPreferredLayoutRuleName(valueType, &layoutRuleName);
+                        getSizeAndAlignment(
+                            m_targetRequest,
+                            IRTypeLayoutRules::get(layoutRuleName),
+                            valueType,
+                            &sizeAndAlignment);
                         uint64_t valueSize = sizeAndAlignment.size;
 
                         // Any unsized data type (e.g. struct or array) will have size of
@@ -6366,6 +6357,58 @@ struct SPIRVEmitContext : public SourceEmitterBase, public SPIRVEmitSharedContex
         return false;
     }
 
+    // A `SizeAndAlignmentDecoration` is attached to a type by every size or alignment
+    // query, and a new decoration is inserted at the start of the decoration list, so
+    // the first decoration reflects the most recent query rather than the layout the
+    // type was declared with. Consider a storage struct read through a
+    // physical-storage-buffer pointer:
+    //
+    //     struct Inner { uint a; uint b; uint64_t p; int c; int d; int e; };
+    //     struct Parent { Inner inner; uint after; };
+    //     LayoutPtr<Parent, Std430DataLayout> ptr = ...;
+    //     Parent k = *ptr;
+    //
+    // Emitting the whole-struct load `*ptr` queries the natural layout of
+    // `Parent_std430` to compute the `Aligned` memory operand, and that query makes a
+    // Natural `SizeAndAlignmentDecoration` the first decoration on the type. If layout
+    // emission then followed that decoration, `Parent.after` would be placed at
+    // offset 28, because the natural rules place a field right after the previous
+    // struct's declared end, while the declared std430 layout rounds the stride of
+    // `Inner` up to its 8-byte alignment and places `after` at 32.
+    //
+    // Layout emission must follow the layout the storage type was declared with. Only
+    // a query made under a concrete buffer layout rule can attach a non-Natural
+    // decoration to a physical storage type, while a Natural decoration can be
+    // attached to any type by any incidental query, so prefer the first non-Natural
+    // decoration and fall back to Natural when only Natural decorations exist.
+    // Returns false if the type carries no size/alignment information at all.
+    bool tryGetPreferredLayoutRuleName(IRType* type, IRTypeLayoutRuleName* outLayoutRuleName)
+    {
+        if (!type)
+            return false;
+
+        bool sawAnyLayout = false;
+        for (auto decor : type->getDecorations())
+        {
+            if (auto sizeDecor = as<IRSizeAndAlignmentDecoration>(decor))
+            {
+                sawAnyLayout = true;
+                auto ruleName = sizeDecor->getLayoutName();
+                if (ruleName != IRTypeLayoutRuleName::Natural)
+                {
+                    *outLayoutRuleName = ruleName;
+                    return true;
+                }
+            }
+        }
+
+        if (!sawAnyLayout)
+            return false;
+
+        *outLayoutRuleName = IRTypeLayoutRuleName::Natural;
+        return true;
+    }
+
     void emitLayoutDecorations(IRStructType* structType, SpvWord spvStructID)
     {
         /*****
@@ -6387,12 +6430,8 @@ struct SPIRVEmitContext : public SourceEmitterBase, public SPIRVEmitSharedContex
          * assigned the same Offset.
          *
          *****/
-        auto layout = structType->findDecoration<IRSizeAndAlignmentDecoration>();
         IRTypeLayoutRuleName layoutRuleName = IRTypeLayoutRuleName::Natural;
-        if (layout)
-        {
-            layoutRuleName = layout->getLayoutName();
-        }
+        tryGetPreferredLayoutRuleName(structType, &layoutRuleName);
         int32_t id = 0;
         bool isPhysicalType = isPhysicalCompositeType(structType);
         for (auto field : structType->getFields())
