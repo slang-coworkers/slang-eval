@@ -834,8 +834,8 @@ local insts = {
 						witness_table_id_t = {
 							-- An integer type representing a witness table for targets where
 							-- witness tables are represented as integer IDs. This type is used
-							-- during the lower-generics pass while generating dynamic dispatch
-							-- code and will eventually lower into an uint type.
+							-- while generating dynamic dispatch code and will eventually lower
+							-- into an uint type.
 							struct_name = "WitnessTableIDType",
 							operands = { { "baseType", "IRType" } },
 						},
