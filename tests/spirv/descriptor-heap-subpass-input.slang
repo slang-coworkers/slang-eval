@@ -22,6 +22,8 @@
 
 //MS: OpCapability InputAttachment
 //MS: OpCapability DescriptorHeapEXT
+//MS-NOT: OpDecorate {{.*[Dd]escriptorSet}}
+//MS-NOT: OpDecorate {{.*}} Binding
 //MS: %[[SUBPASS_IMAGE:[0-9]+]] = OpTypeImage %float SubpassData 2 0 1 2 Unknown
 //MS: OpUntypedAccessChainKHR
 //MS: OpLoad %[[SUBPASS_IMAGE]]
@@ -29,6 +31,8 @@
 
 //HANDLE: OpCapability InputAttachment
 //HANDLE: OpCapability DescriptorHeapEXT
+//HANDLE-NOT: OpDecorate {{.*[Dd]escriptorSet}}
+//HANDLE-NOT: OpDecorate {{.*}} Binding
 //HANDLE: %[[SUBPASS_IMAGE:[0-9]+]] = OpTypeImage %float SubpassData 2 0 0 2 Unknown
 //HANDLE: OpUntypedAccessChainKHR
 //HANDLE: OpLoad %[[SUBPASS_IMAGE]]
