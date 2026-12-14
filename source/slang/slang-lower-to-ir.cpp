@@ -6189,6 +6189,16 @@ struct ExprLoweringVisitorBase : public ExprVisitor<Derived, LoweredValInfo>
 
     LoweredValInfo visitDefaultConstructExpr(DefaultConstructExpr* expr)
     {
+        // A `DefaultConstructExpr` of an interface (existential) type comes
+        // from the checker's synthesized field defaults (a field of interface
+        // type with no initializer of its own, under Slang 2026 where such
+        // types are not C-style). The concrete type behind the existential
+        // is not known, so default-constructing it is unspecified behavior;
+        // diagnose it here, at the point the default is actually used.
+        if (requiresInterfaceDefaultInit(expr->type.type))
+        {
+            diagnoseInterfaceDefaultInitialization(expr);
+        }
         return LoweredValInfo::simple(
             getBuilder()->emitDefaultConstruct(lowerType(context, expr->type)));
     }
@@ -6218,6 +6228,55 @@ struct ExprLoweringVisitorBase : public ExprVisitor<Derived, LoweredValInfo>
             getBuilder()->emitMakeArrayFromElement(irType, irDefaultElement));
     }
 
+    /// True if a default value of `type` would have to zero-initialize an
+    /// interface-typed (existential) value.
+    ///
+    /// An interface type denotes "some type that conforms to this interface",
+    /// and the concrete type is not known during semantic checking, so no
+    /// meaningful default exists; default-initializing such a value is
+    /// unspecified behavior. Array types forward to their element type, since
+    /// a default array value repeats a default element. Struct types are not
+    /// traversed: each struct field is validated (or given a default of its
+    /// own) by the field-initialization logic, so recursing here would
+    /// misreport a field that carries a valid interface initializer.
+    bool requiresInterfaceDefaultInit(Type* type)
+    {
+        if (isDeclRefTypeOf<InterfaceDecl>(type))
+            return true;
+        if (auto arrayType = as<ArrayExpressionType>(type))
+            return requiresInterfaceDefaultInit(arrayType->getElementType());
+        return false;
+    }
+
+    /// Diagnose default-initialization of an interface-typed value, anchored
+    /// at `expr` (the initializer list or expression that requests it).
+    ///
+    /// Under Slang 2026 this is an error; earlier language versions keep the
+    /// zero-initialized behavior but warn that it is deprecated.
+    void diagnoseInterfaceDefaultInitialization(Expr* expr)
+    {
+        auto moduleDecl = context->getMainModuleDecl();
+
+        if (moduleDecl && moduleDecl->languageVersion >=
+                              SlangLanguageVersion::SLANG_LANGUAGE_VERSION_2026)
+        {
+            context->getSink()->diagnose(
+                Diagnostics::InterfaceDefaultInitializerError{.expr = expr});
+        }
+        else
+        {
+            // We should always have moduleDecl available. But let's diagnose
+            // it just in case
+            if (!moduleDecl)
+                context->getSink()->diagnose(Diagnostics::Unexpected{
+                    .message = "Cannot determine source language version: context has "
+                               "no main module declaration",
+                    .location = expr->loc});
+
+            context->getSink()->diagnose(Diagnostics::InterfaceDefaultInitializer{.expr = expr});
+        }
+    }
+
     LoweredValInfo visitInitializerListExpr(InitializerListExpr* expr)
     {
         // Allocate a temporary of the given type
@@ -6233,35 +6292,13 @@ struct ExprLoweringVisitorBase : public ExprVisitor<Derived, LoweredValInfo>
         //
         if (argCount == 0)
         {
-            // ... However, that "almost" does not count interface
-            // types. Interfaces should not be default-initialized to avoid
-            // unspecified behavior, so we'll warn about it here.
-            if (auto declRefType = as<DeclRefType>(type))
+            // ... However, that "almost" does not count interface types,
+            // or aggregates (arrays) of them, since those have no meaningful
+            // default value and default-initializing them is unspecified
+            // behavior, so we'll diagnose it here.
+            if (requiresInterfaceDefaultInit(type.type))
             {
-                if (auto interfaceDeclRef = declRefType->getDeclRef().as<InterfaceDecl>())
-                {
-                    auto moduleDecl = context->getMainModuleDecl();
-
-                    if (moduleDecl && moduleDecl->languageVersion >=
-                                          SlangLanguageVersion::SLANG_LANGUAGE_VERSION_2026)
-                    {
-                        context->getSink()->diagnose(
-                            Diagnostics::InterfaceDefaultInitializerError{.expr = expr});
-                    }
-                    else
-                    {
-                        // We should always have moduleDecl available. But let's diagnose
-                        // it just in case
-                        if (!moduleDecl)
-                            context->getSink()->diagnose(Diagnostics::Unexpected{
-                                .message = "Cannot determine source language version: context has "
-                                           "no main module declaration",
-                                .location = expr->loc});
-
-                        context->getSink()->diagnose(
-                            Diagnostics::InterfaceDefaultInitializer{.expr = expr});
-                    }
-                }
+                diagnoseInterfaceDefaultInitialization(expr);
             }
 
             return getDefaultVal(type.type);
@@ -6281,6 +6318,14 @@ struct ExprLoweringVisitorBase : public ExprVisitor<Derived, LoweredValInfo>
             }
             if (elementCount > argCount)
             {
+                // The initializer list does not cover every element, so the
+                // remaining elements are default-initialized; diagnose that
+                // when the element type is an interface (existential) type,
+                // which has no meaningful default value.
+                if (requiresInterfaceDefaultInit(arrayType->getElementType()))
+                {
+                    diagnoseInterfaceDefaultInitialization(expr);
+                }
                 auto irDefaultValue =
                     getSimpleVal(context, getDefaultVal(arrayType->getElementType()));
                 for (UInt ee = argCount; ee < elementCount; ++ee)

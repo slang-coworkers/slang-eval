@@ -3608,6 +3608,7 @@ static Expr* constructDefaultInitExprForType(SemanticsVisitor* visitor, VarDeclB
     {
         auto* defaultCall = visitor->getASTBuilder()->create<DefaultConstructExpr>();
         defaultCall->type = QualType(varDecl->type);
+        defaultCall->loc = getDiagnosticPos(varDecl->type);
         return defaultCall;
     }
 }
