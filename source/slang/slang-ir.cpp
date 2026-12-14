@@ -4385,6 +4385,67 @@ static TypeCastStyle _getTypeStyleId(IRType* type)
     }
 }
 
+// Returns whether `fromType` and `toType` are the same type apart from the
+// layout of matrices inside them: two matrices with the same element type and
+// shape, or two arrays of equal element count whose element types are so. A
+// matrix layout decides how storage for the matrix is packed, not the values it
+// holds, so a conversion between such types leaves every value intact.
+static bool _isMatrixLayoutConversion(IRType* toType, IRType* fromType)
+{
+    if (auto fromMatrixType = as<IRMatrixType>(fromType))
+    {
+        auto toMatrixType = as<IRMatrixType>(toType);
+        return toMatrixType && toMatrixType->getElementType() == fromMatrixType->getElementType() &&
+               toMatrixType->getRowCount() == fromMatrixType->getRowCount() &&
+               toMatrixType->getColumnCount() == fromMatrixType->getColumnCount();
+    }
+    if (auto fromArrayType = as<IRArrayType>(fromType))
+    {
+        auto toArrayType = as<IRArrayType>(toType);
+        return toArrayType && as<IRIntLit>(toArrayType->getElementCount()) &&
+               toArrayType->getElementCount() == fromArrayType->getElementCount() &&
+               _isMatrixLayoutConversion(
+                   toArrayType->getElementType(),
+                   fromArrayType->getElementType());
+    }
+    return false;
+}
+
+// Emits a cast of `value` to `toType` when the two differ only in matrix layout,
+// or returns null when they do not. Consider `row_major float4x4 bones[4];` in a
+// cbuffer passed to a function taking `float4x4 b[4]`: the call lowers to a cast
+// from `Array(Mat(.., RowMajor), 4)` to `Array(Mat(.., default), 4)`. No target
+// has cast syntax for a whole array, so the cast is expanded here into one
+// getElement/emitCast pair per element, joined by a `makeArray`. Each element
+// cast recurses through this function for nested arrays and ends in the same
+// `floatCast` a layout conversion between two bare matrices produces, so every
+// backend sees only cast shapes it already emits.
+static IRInst* _emitMatrixLayoutCast(IRBuilder* builder, IRType* toType, IRInst* value)
+{
+    auto fromType = value->getDataType();
+    auto fromArrayType = as<IRArrayType>(fromType);
+    auto toArrayType = as<IRArrayType>(toType);
+    if (!fromArrayType || !toArrayType ||
+        !_isMatrixLayoutConversion(toArrayType->getElementType(), fromArrayType->getElementType()))
+        return nullptr;
+
+    auto elementCount = as<IRIntLit>(toArrayType->getElementCount());
+    if (!elementCount || toArrayType->getElementCount() != fromArrayType->getElementCount())
+        return nullptr;
+
+    List<IRInst*> elements;
+    for (IRIntegerValue i = 0; i < elementCount->getValue(); i++)
+    {
+        auto fromElement = builder->emitGetElement(fromArrayType->getElementType(), value, i);
+        auto toElement = builder->emitCast(toArrayType->getElementType(), fromElement);
+        elements.add(toElement);
+    }
+    return builder->emitMakeArray(
+        toArrayType,
+        (UInt)elementCount->getValue(),
+        elements.getBuffer());
+}
+
 IRInst* IRBuilder::emitCast(IRType* type, IRInst* value, bool fallbackToBuiltinCast)
 {
     if (isTypeEqual(type, value->getDataType()))
@@ -4412,6 +4473,8 @@ IRInst* IRBuilder::emitCast(IRType* type, IRInst* value, bool fallbackToBuiltinC
 
     if (toStyle == TypeCastStyle::Unknown || fromStyle == TypeCastStyle::Unknown)
     {
+        if (auto layoutCast = _emitMatrixLayoutCast(this, type, value))
+            return layoutCast;
         if (fallbackToBuiltinCast)
         {
             return emitIntrinsicInst(type, kIROp_BuiltinCast, 1, &value);
