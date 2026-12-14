@@ -233,9 +233,13 @@ insert counters before every statement inside the selected arm.
 
 The current scope is source statement/control-flow coverage for:
 `if`/`else`, `for`/`while`/`do while` loop-condition outcomes, and
-`switch` case/default dispatch arms. Expression-level control flow,
-including short-circuit `&&` / `||` and ternary `?:`, is intentionally
-not instrumented by this mode yet. `return`, `break`, and `continue`
+`switch` case/default dispatch arms. Expression-level control flow that
+conditions whether an operand is evaluated is instrumented too: a scalar
+ternary `?:` condition is a branch site like an `if` condition, and the
+left operand of short-circuiting `&&` / `||` is a branch site whose two
+arms are its true and false outcomes. Forms that evaluate every operand —
+vector `?:`, vector `&&` / `||`, and `&&` / `||` compiled without
+short-circuiting — get no entries. `return`, `break`, and `continue`
 are represented through the branch arm that reaches them rather than
 as separate branch entries.
 
@@ -431,6 +435,67 @@ body_default:
 If a switch has no `default`, branch coverage creates a synthetic
 no-match default arm so the report can distinguish "no case matched"
 from "the switch was not reached."
+
+### Ternary and Short-Circuit Operators
+
+A scalar `?:` evaluates only one of its two value operands, so its
+condition is a branch site with a true and a false arm, exactly like an
+`if` condition:
+
+```slang
+uint picked = (t == 3u) ? 10u : 20u;
+```
+
+is conceptually lowered as:
+
+```slang
+uint picked;
+if (t == 3u)
+{
+    coverageAtomic("branch: select true");
+    picked = 10u;
+}
+else
+{
+    coverageAtomic("branch: select false");
+    picked = 20u;
+}
+```
+
+A short-circuiting `&&` / `||` evaluates its right operand only when the
+left operand's value makes the right operand matter, so the left operand
+is the branch site and the true/false arms record its outcome. The arms
+do not record the final value of the whole expression; when the
+expression is the condition of an `if` or a loop, that statement's own
+branch site already covers it.
+
+```slang
+bool both = (t != 0u) && (t != 2u);
+```
+
+is conceptually lowered as:
+
+```slang
+bool both;
+if (t != 0u)
+{
+    coverageAtomic("branch: and left true");
+    both = (t != 2u);
+}
+else
+{
+    coverageAtomic("branch: and left false");
+    both = false;
+}
+```
+
+Vector `?:` and vector `&&` / `||` evaluate every operand, so they get
+no branch entries, and neither does `&&` / `||` compiled with
+`-disable-short-circuit`. An expression lowered into a global's
+initializer is outside any function body, so it gets no entries either;
+when such an initializer reads a buffer, every thread evaluates it
+before the entry point runs and an arm counter would have no meaningful
+attribution.
 
 ## Combined Function and Branch Coverage
 
