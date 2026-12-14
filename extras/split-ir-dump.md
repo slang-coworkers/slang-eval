@@ -66,7 +66,7 @@ with dump-000/032-AFTER-specializeModule.txt and show what changed
 Each section file contains:
 
 ```
-# Section: AFTER-specializeModule:
+# Section: AFTER specializeModule:
 # Original section number: 32
 #======================================================================
 
