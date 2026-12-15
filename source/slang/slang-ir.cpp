@@ -875,7 +875,8 @@ void fixUpDebugFuncType(IRFunc* func)
             oldDebugFunc->getLine(),
             oldDebugFunc->getCol(),
             oldDebugFunc->getFile(),
-            funcType);
+            funcType,
+            oldDebugFunc->getParentScope());
         debugFuncDecor->removeAndDeallocate();
         builder.addDecoration(func, kIROp_DebugFuncDecoration, newDebugFunc);
     }
@@ -3656,8 +3657,18 @@ IRInst* IRBuilder::emitDebugFunction(
     IRInst* line,
     IRInst* col,
     IRInst* file,
-    IRInst* debugType)
+    IRInst* debugType,
+    IRInst* parentScope)
 {
+    // Store the parent scope only when there is one, never a null placeholder operand: cloning,
+    // serialization and use-finding all iterate the real operand list, so the record carries
+    // exactly five operands when no scope was recorded (Minimal debug level, where IR generation
+    // creates no compilation unit, or a source without one such as an #include'd file).
+    if (parentScope)
+    {
+        IRInst* args[] = {name, line, col, file, debugType, parentScope};
+        return emitIntrinsicInst(getVoidType(), kIROp_DebugFunction, 6, args);
+    }
     IRInst* args[] = {name, line, col, file, debugType};
     return emitIntrinsicInst(getVoidType(), kIROp_DebugFunction, 5, args);
 }

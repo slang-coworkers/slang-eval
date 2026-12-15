@@ -10586,7 +10586,18 @@ struct SPIRVEmitContext : public SourceEmitterBase, public SPIRVEmitSharedContex
             return debugFuncInfo;
         }
 
-        auto scope = findDebugScope(debugFunc);
+        // Use the parent scope bound at IR-gen so an imported function resolves to its own
+        // module's compilation unit. Fall back to the module-global scope for a source without
+        // a compilation unit, or for an IR blob predating this operand. findDebugScope also
+        // handles a null debugFunc (no IRDebugFuncDecoration).
+        SpvInst* scope = nullptr;
+        if (debugFunc)
+        {
+            if (auto irParentScope = debugFunc->getParentScope())
+                scope = ensureInst(irParentScope);
+        }
+        if (!scope)
+            scope = findDebugScope(debugFunc);
         if (!scope)
             return nullptr;
 
