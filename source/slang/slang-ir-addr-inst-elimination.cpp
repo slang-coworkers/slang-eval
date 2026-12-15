@@ -181,6 +181,14 @@ struct AddressInstEliminationContext
                 case kIROp_GetOffsetPtr:
                     break;
                 default:
+                    // An atomic operation reads and modifies its memory in place, so its
+                    // pointer operand has no value form to rewrite into, and we leave the
+                    // use as is. In any program that compiles, that memory is a device
+                    // buffer or `groupshared` variable rather than a promotable local:
+                    // the atomic-destination validation that runs after autodiff rejects
+                    // every other address, and SSA promotion applies to neither.
+                    if (as<IRAtomicOperation>(use->getUser()))
+                        break;
                     sink->diagnose(Diagnostics::UnsupportedUseOfLValueForAutoDiff{
                         .location = use->getUser()->sourceLoc,
                     });

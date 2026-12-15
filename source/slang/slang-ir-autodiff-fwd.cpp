@@ -2813,6 +2813,14 @@ struct ForwardDiffTranslationContext
             break;
         }
 
+        // Atomic operations are non-differentiable: like the buffer loads and stores in
+        // the known non-differentiable cases of the switch above, they access memory
+        // that carries no derivative, so the primal side effect is kept and no
+        // differential is produced. They are matched by their base class here because a
+        // switch on the opcode would have to list all of them.
+        if (as<IRAtomicOperation>(origInst))
+            return translateNonDiffInst(builder, origInst);
+
         return InstPair(nullptr, nullptr);
     }
 
