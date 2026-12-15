@@ -42,6 +42,25 @@ void CompilerOptionSet::load(uint32_t count, const slang::CompilerOptionEntry* e
     }
 }
 
+// Map a Vulkan binding-shift kind to the `-fvk-<kind>-shift` CLI flag that parses into it.
+// A kind with no CLI spelling (Invalid) yields an empty slice, which callers skip.
+static UnownedStringSlice _getVulkanShiftFlagName(HLSLToVulkanLayoutOptions::Kind kind)
+{
+    switch (kind)
+    {
+    case HLSLToVulkanLayoutOptions::Kind::UnorderedAccess:
+        return toSlice("-fvk-u-shift");
+    case HLSLToVulkanLayoutOptions::Kind::Sampler:
+        return toSlice("-fvk-s-shift");
+    case HLSLToVulkanLayoutOptions::Kind::ShaderResource:
+        return toSlice("-fvk-t-shift");
+    case HLSLToVulkanLayoutOptions::Kind::ConstantBuffer:
+        return toSlice("-fvk-b-shift");
+    default:
+        return UnownedStringSlice();
+    }
+}
+
 void CompilerOptionSet::writeCommandLineArgs(Session* globalSession, StringBuilder& sb)
 {
     for (auto& option : options)
@@ -93,44 +112,34 @@ void CompilerOptionSet::writeCommandLineArgs(Session* globalSession, StringBuild
                     sb << "=" << v.stringValue2;
             }
             break;
-        case CompilerOptionName::VulkanBindShift: // intValue0 (higher 8 bits): kind;
-                                                  // intValue0(higher bits): set; intValue1:
-                                                  // shift
+        case CompilerOptionName::VulkanBindShift:
+            // Packed intValue: kind in the high byte, descriptor set in the low 24 bits;
+            // intValue2: shift. Both spellings `-fvk-<kind>-shift <shift> <set>` and the
+            // "all" form below round-trip back to the same flag.
             for (auto v : option.value)
             {
                 uint8_t kind;
                 int set, shift;
                 v.unpackInt3(kind, set, shift);
-                switch ((HLSLToVulkanLayoutOptions::Kind)(kind))
-                {
-                case HLSLToVulkanLayoutOptions::Kind::UnorderedAccess:
-                    sb << " -fvk-u-shift";
-                    break;
-                case HLSLToVulkanLayoutOptions::Kind::Sampler:
-                    sb << " -fvk-s-shift";
-                    break;
-                case HLSLToVulkanLayoutOptions::Kind::ShaderResource:
-                    sb << " -fvk-t-shift";
-                    break;
-                case HLSLToVulkanLayoutOptions::Kind::ConstantBuffer:
-                    sb << " -fvk-b-shift";
-                    break;
-                default:
-                    continue;
-                }
-                sb << " " << shift << " " << set;
+                auto flag = _getVulkanShiftFlagName((HLSLToVulkanLayoutOptions::Kind)kind);
+                if (flag.getLength())
+                    sb << " " << flag << " " << shift << " " << set;
             }
             break;
-        case CompilerOptionName::VulkanBindShiftAll: // intValue0: set; intValue1: shift
+        case CompilerOptionName::VulkanBindShiftAll: // intValue: kind; intValue2: shift
             for (auto v : option.value)
             {
-                sb << " -fvk-all-shift " << v.intValue2 << " " << v.intValue;
+                // The "all-spaces" form is spelled `-fvk-<kind>-shift <shift> all`; there
+                // is no `-fvk-all-shift` flag to round-trip to.
+                auto flag = _getVulkanShiftFlagName((HLSLToVulkanLayoutOptions::Kind)v.intValue);
+                if (flag.getLength())
+                    sb << " " << flag << " " << v.intValue2 << " all";
             }
             break;
-        case CompilerOptionName::VulkanBindGlobals: // intValue0: index; intValue1: set
+        case CompilerOptionName::VulkanBindGlobals: // intValue: index; intValue2: set
             for (auto v : option.value)
             {
-                sb << " " << name << v.intValue << " " << v.intValue2;
+                sb << " " << name << " " << v.intValue << " " << v.intValue2;
             }
             break;
         case CompilerOptionName::TraceCoverageBinding: // intValue0: index; intValue1: space
@@ -143,6 +152,14 @@ void CompilerOptionSet::writeCommandLineArgs(Session* globalSession, StringBuild
             for (auto v : option.value)
             {
                 sb << " " << name << " " << v.intValue;
+            }
+            break;
+        case CompilerOptionName::TraceCoverageCounterByteWidth:
+            // The width is stored in bytes but spelled on the CLI in bits, so the
+            // round-trip converts back to the bit count (32/64) the parser accepted.
+            for (auto v : option.value)
+            {
+                sb << " " << name << " " << v.intValue * 8;
             }
             break;
         case CompilerOptionName::Optimization:
@@ -158,7 +175,7 @@ void CompilerOptionSet::writeCommandLineArgs(Session* globalSession, StringBuild
                 StringUtil::split(v.stringValue2.getUnownedSlice(), '\n', lines);
                 for (auto l : lines)
                 {
-                    sb << " -x" << v.stringValue << " " << l.trim();
+                    sb << " -X" << v.stringValue << " " << l.trim();
                 }
             }
             break;
@@ -332,6 +349,10 @@ void CompilerOptionSet::writeCommandLineArgs(Session* globalSession, StringBuild
         case CompilerOptionName::TrackLiveness:
         case CompilerOptionName::LoopInversion:
         case CompilerOptionName::GenerateWholeProgram:
+        case CompilerOptionName::TraceCoverage:
+        case CompilerOptionName::TraceFunctionCoverage:
+        case CompilerOptionName::TraceBranchCoverage:
+        case CompilerOptionName::TraceCoverageBoolean:
             if (option.value.getCount() && option.value[0].intValue != 0)
                 sb << " " << name;
             break;
