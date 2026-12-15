@@ -185,11 +185,13 @@ void CompilerOptionSet::writeCommandLineArgs(Session* globalSession, StringBuild
         case CompilerOptionName::Language:
             for (auto v : option.value)
             {
-                sb << " " << name << " "
-                   << NameValueUtil::findName(
-                          TypeTextUtil::getLanguageInfos(),
-                          v.intValue,
-                          toSlice("unknown"));
+                // Skip a language the CLI cannot name (an API-supplied value outside the
+                // known SourceLanguage set, which the CLI parser would have rejected) rather
+                // than emit a `-lang` operand that could not be re-parsed.
+                auto languageName =
+                    NameValueUtil::findName(TypeTextUtil::getLanguageInfos(), v.intValue);
+                if (languageName.getLength())
+                    sb << " " << name << " " << languageName;
             }
             break;
         case CompilerOptionName::LanguageVersion:
@@ -334,9 +336,10 @@ void CompilerOptionSet::writeCommandLineArgs(Session* globalSession, StringBuild
                 sb << " " << name;
             break;
         default:
-            // Option kinds with no CLI spelling of their own (targets, stages, entry points,
-            // inputs and outputs, and internal-only keys) are omitted: this string describes
-            // the effective compilation options, not the literal invocation.
+            // Keys that describe the invocation frame rather than the compilation (targets,
+            // stages, entry points, inputs and outputs) and keys with no CLI spelling
+            // (internal-only options) are omitted: this string describes the effective
+            // compilation options, not the literal invocation.
             break;
         }
     }
