@@ -1,6 +1,7 @@
-// Regression guard for shader-slang/slang#11983, separate-compilation path.
+// Regression guard for imported DebugFunction compilation-unit scoping, separate-compilation
+// path.
 //
-// The DebugFunction scope operand (issue #11983) is an IR operand, so it must survive
+// The DebugFunction scope operand is an IR operand, so it must survive
 // serialization: a module precompiled to a .slang-module ships as an IR blob whose IRDebugFunction
 // is deserialized into the consumer. This test precompiles a module with -g2, then consumes it via
 // -r and checks that the separately-compiled function's DebugFunction is scoped to the *module's*
@@ -27,7 +28,7 @@ float4 main() : SV_Target
 
 // That parent scope must be a DebugCompilationUnit that wraps the function's own source — i.e. the
 // module's compilation unit, reconstructed from the serialized .slang-module. This is the core
-// round-trip assertion: the #11983 parentScope operand survived serialization and still points at
+// round-trip assertion: the parentScope operand survived serialization and still points at
 // the module's own compilation unit.
 // CHECK-DAG: [[CU_MODULE]] = OpExtInst %void %{{[0-9]+}} DebugCompilationUnit %uint_{{[0-9]+}} %uint_{{[0-9]+}} [[SRC_MODULE]] %uint_{{[0-9]+}}
 

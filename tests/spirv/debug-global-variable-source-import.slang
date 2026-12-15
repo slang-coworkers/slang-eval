@@ -44,7 +44,7 @@ float4 main(VertexOutput input) : SV_Target
 // CHECK-DAG: [[SOURCE_IMPORT:%[0-9]+]] = OpExtInst %void %{{[0-9]+}} DebugSource [[IMPORT_FILE]] %{{[0-9]+}}
 // CHECK-DAG: [[CU_IMPORT:%[0-9]+]] = OpExtInst %void %{{[0-9]+}} DebugCompilationUnit %uint_{{[0-9]+}} %uint_{{[0-9]+}} [[SOURCE_IMPORT]] %uint_{{[0-9]+}}
 
-// Regression guard for shader-slang/slang#11983: each imported function's DebugFunction must be
+// Regression guard: each imported function's DebugFunction must be
 // scoped to the imported module's own DebugCompilationUnit ([[CU_IMPORT]]) — the trailing scope
 // operand of DebugFunction — not the entry point's, so a debugger resolves it to the right file.
 // CHECK-DAG: [[FN_CALC:%[0-9]+]] = OpString "calculateDistanceFromCenterModule"
