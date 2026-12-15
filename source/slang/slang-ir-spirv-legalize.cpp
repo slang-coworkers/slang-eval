@@ -2330,6 +2330,17 @@ struct SPIRVLegalizationContext : public SourceEmitterBase
         addToWorkList(debugValue);
     }
 
+    // True if a value of `type` can serve as the Value operand of a DebugValue. A leaf
+    // opaque handle qualifies: it lowers to an image or sampler value. A combined
+    // texture-sampler does not: it lowers to a sampled image, which SPIR-V does not
+    // permit as a DebugValue operand.
+    static bool isRepresentableDebugValueOperandType(IRType* type)
+    {
+        if (auto textureType = as<IRTextureTypeBase>(type))
+            return !textureType->isCombined();
+        return as<IRSamplerStateTypeBase>(type) != nullptr;
+    }
+
     void processDebugValue(IRDebugValue* inst)
     {
         auto valueType = as<IRType>(unwrapAttributedType(inst->getValue()->getDataType()));
@@ -2344,9 +2355,13 @@ struct SPIRVLegalizationContext : public SourceEmitterBase
             return;
         }
 
-        // Unsupported type, remove the DebugValue.
-        if (!isSimpleDataType(valueType))
-            inst->removeAndDeallocate();
+        // Keep the DebugValue only when its value is representable as a DebugValue
+        // operand: plain data, or a leaf opaque handle (an image or sampler value).
+        // Unsupported types, such as a combined texture-sampler, are removed.
+        if (isSimpleDataType(valueType) || isRepresentableDebugValueOperandType(valueType))
+            return;
+
+        inst->removeAndDeallocate();
     }
 
     List<IRInst*> m_instsToRemove;

@@ -103,6 +103,27 @@ bool DebugValueStoreContext::isDebuggableType(IRType* type)
     return debuggable;
 }
 
+// True if `type`, after unwrapping attributed types, is a leaf opaque handle: a texture
+// or a sampler-state-family type. The check is narrower than the resource-type family
+// that legalization recognizes: buffers, subpass inputs, builtin-generic shapes and
+// arrays of handles are not given debug variables.
+static bool isSupportedOpaqueDebugHandleType(IRType* type)
+{
+    type = (IRType*)unwrapAttributedType(type);
+    return as<IRTextureTypeBase>(type) || as<IRSamplerStateTypeBase>(type);
+}
+
+// True if a function-local variable of `type` should get a source-level debug variable.
+// This covers the plain data types accepted by isDebuggableType plus the leaf opaque
+// handles above: an opaque handle has no storage-backed lowering at function scope, so
+// its debug variable is bound directly to the lowered SSA value by a DebugValue, with
+// no backing variable or DebugDeclare. Whether the concrete lowered value can serve as
+// a DebugValue operand is a separate question that SPIR-V legalization decides.
+bool DebugValueStoreContext::isDebugVarTypeSupported(IRType* type)
+{
+    return isDebuggableType(type) || isSupportedOpaqueDebugHandleType(type);
+}
+
 void DebugValueStoreContext::insertDebugValueStore(IRFunc* func)
 {
     IRBuilder builder(func);
@@ -189,7 +210,7 @@ void DebugValueStoreContext::insertDebugValueStore(IRFunc* func)
                 {
                     auto varType = tryGetPointedToType(&builder, varInst->getDataType());
                     builder.setInsertBefore(varInst);
-                    if (!isDebuggableType(varType))
+                    if (!isDebugVarTypeSupported(varType))
                         continue;
                     auto debugVar = builder.emitDebugVar(
                         varType,
