@@ -1,0 +1,136 @@
+# Eval CI for slang-coworkers/slang-eval, the fork the eval fixer coworker opens its
+# PRs on. One GitHub-hosted Linux job builds Slang in Release and runs the CPU test
+# suite the way upstream's test-linux-release-gcc-x86_64-cpu tier does. It runs on
+# draft PRs too, because every eval PR is a draft. The eval runner reads the check
+# run named "eval-ci" on the PR head as the trial's reward: success → 1, failure → 0.
+#
+# The trigger is pull_request_target, not pull_request: a fixer branch starts from the
+# task's base commit, which is usually newer than the fork's master and often conflicts
+# with it, and GitHub does not run pull_request workflows for a PR with a merge
+# conflict. pull_request_target runs from the base branch regardless, and the job
+# checks out the PR head commit explicitly. Only this fork's own eval bot opens PRs
+# here, and the token is read-only.
+name: Eval CI
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+concurrency:
+  group: eval-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  eval-ci:
+    name: eval-ci
+    runs-on: ubuntu-22.04
+    timeout-minutes: 170
+    steps:
+      - name: Check out the PR head
+        # The head commit, not the merge with the fork's master: the fixer's branch
+        # starts from the task's recorded base commit and must be judged as it is.
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libx11-dev
+          cmake --version
+          ninja --version
+
+      - name: Configure and build Release
+        id: build
+        run: |
+          cmake --preset default --fresh
+          cmake --build --preset release > build.log 2>&1 || { tail -200 build.log; exit 1; }
+
+      - name: Run the tests the PR adds or changes
+        # Quick, loud signal before the full suite: every .slang file under tests/
+        # that differs from the fork's master tip.
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          export SLANG_DISABLE_AVX512=1
+          if [[ -z "$BASE_SHA" ]]; then echo "no PR base; skipping"; exit 0; fi
+          git fetch --no-tags origin "$BASE_SHA" || true
+          base=$(git merge-base "$BASE_SHA" HEAD || echo "$BASE_SHA")
+          mapfile -t changed < <(git diff --name-only "$base" HEAD -- tests | grep -E '\.slang$' || true)
+          if [[ ${#changed[@]} -eq 0 ]]; then echo "no changed .slang tests"; exit 0; fi
+          printf 'changed test: %s\n' "${changed[@]}"
+          ./build/Release/bin/slang-test -api cpu+llvm -expected-failure-list tests/expected-failure-github.txt \
+            -expected-failure-list tests/expected-failure-no-gpu.txt -expected-failure-list tests/expected-failure-linux.txt \
+            -skip-reference-image-generation "${changed[@]}"
+
+      - name: Record the reference tests' diagnostics for the relaxed score
+        # A fix written without the maintainers' pull request cannot know their diagnostic codes
+        # and wording, which the strict reference check needs. This step prints, for each
+        # reference diagnostic test, the lines and severities of the errors and warnings this
+        # build gives; the relaxed score compares them with the task's fixed control outside CI.
+        # It never fails the job, so the eval-ci verdict stays the strict one.
+        continue-on-error: true
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          n=$(grep -oE 'slang-(scope-)?[0-9]+' <<<"$HEAD_REF" | head -1)
+          [[ -n "$n" ]] || exit 0
+          git fetch -q --depth 1 origin master
+          rm -rf /tmp/eval-relaxed && mkdir -p /tmp/eval-relaxed
+          git archive FETCH_HEAD .eval | tar -x -C /tmp/eval-relaxed
+          task=/tmp/eval-relaxed/.eval/fixer/$n
+          [[ -d "$task/reference" ]] || exit 0
+          cp -R "$task/reference/." .
+          mapfile -t files < <(grep -v '^\s*$' "$task/files.txt")
+          python3 /tmp/eval-relaxed/.eval/relax_facts.py ./build/Release/bin/slangc "${files[@]}"
+
+      - name: Run the task's reference tests
+        # The real signal: the regression tests the maintainers' own fix shipped with.
+        # They live on this fork's master under .eval/fixer/<task>/ (vendored from the
+        # private slang-eval-tasks bank) and overwrite anything the agent wrote at the
+        # same paths, so the agent cannot pass by editing expected outputs. Any failing
+        # reference file fails the job. GPU-bound files are not listed, since this
+        # runner has no GPU.
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          export SLANG_DISABLE_AVX512=1
+          # The task id is slang-<issue> or slang-scope-<issue>, as the bank names it.
+          n=$(grep -oE 'slang-(scope-)?[0-9]+' <<<"$HEAD_REF" | head -1)
+          if [[ -z "$n" ]]; then echo "no task id in branch '$HEAD_REF'; nothing to check"; exit 0; fi
+          git fetch -q --depth 1 origin master
+          rm -rf /tmp/eval && mkdir -p /tmp/eval
+          git archive FETCH_HEAD .eval | tar -x -C /tmp/eval
+          task=/tmp/eval/.eval/fixer/$n
+          if [[ ! -d "$task" ]]; then echo "::error::no reference material for $n under .eval on master"; exit 1; fi
+          if [[ -d "$task/reference" ]]; then cp -R "$task/reference/." .; fi
+          mapfile -t files < <(grep -v '^\s*$' "$task/files.txt")
+          if [[ ${#files[@]} -eq 0 ]]; then echo "::warning::$n has no reference test that runs without a GPU"; exit 0; fi
+          printf 'reference test: %s\n' "${files[@]}"
+          ./build/Release/bin/slang-test -v -api cpu+llvm "${files[@]}" > reference-tests.log 2>&1 || true
+          pass=0; fail=0
+          for f in "${files[@]}"; do
+            p=$(grep -o "passed test: '$f[^']*'" reference-tests.log | wc -l || true)
+            q=$(grep -o "FAILED test: '$f[^']*'" reference-tests.log | wc -l || true)
+            if [[ "$q" -eq 0 && "$p" -gt 0 ]]; then pass=$((pass+1)); echo "PASS $f"; else fail=$((fail+1)); echo "FAIL $f (passed=$p failed=$q)"; fi
+          done
+          echo "reference tests for $n: $pass passed, $fail failed of ${#files[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [[ "$fail" -gt 0 ]]; then grep -oE "(FAILED|passed|ignored) test: '[^']*'" reference-tests.log | head -40; echo "--- last lines of the slang-test output"; tail -n 30 reference-tests.log; exit 1; fi
+
+      - name: Run the CPU test suite
+        # Runs even when the reference tests fail, so the relaxed score can tell a fix whose only
+        # failures are diagnostic wording from one that breaks other tests.
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          export SLANG_DISABLE_AVX512=1
+          ./build/Release/bin/slang-test -api cpu+llvm -use-test-server -server-count 4 \
+            -expected-failure-list tests/expected-failure-github.txt \
+            -expected-failure-list tests/expected-failure-no-gpu.txt \
+            -expected-failure-list tests/expected-failure-linux.txt \
+            -skip-reference-image-generation -show-adapter-info
