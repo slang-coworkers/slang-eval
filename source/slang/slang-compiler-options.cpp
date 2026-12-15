@@ -1,6 +1,7 @@
 #include "slang-compiler-options.h"
 
 #include "../core/slang-writer.h"
+#include "core/slang-type-text-util.h"
 #include "slang-compiler.h"
 
 #include <cstdio>
@@ -45,15 +46,21 @@ void CompilerOptionSet::writeCommandLineArgs(Session* globalSession, StringBuild
 {
     for (auto& option : options)
     {
-        auto optionInfoIndex = globalSession->m_commandOptions.findOptionByUserValue(
-            CommandOptions::UserValue(option.key));
-        if (optionInfoIndex == -1)
-            continue;
-        auto optionInfo = globalSession->m_commandOptions.getOptionAt(optionInfoIndex);
-        auto nameCommaIndex = optionInfo.names.indexOf(',');
-        if (nameCommaIndex == -1)
-            nameCommaIndex = optionInfo.names.getLength();
-        auto name = optionInfo.names.head(nameCommaIndex);
+        // Most emitted options resolve their flag name from the command-option catalog; a few
+        // keys that are not registered as their own command option (e.g. DebugInformationFormat,
+        // EmitSpirvMethod) build the flag inline in their case below, so a missing registration
+        // is not itself a reason to skip.
+        UnownedStringSlice name;
+        if (auto optionInfoIndex = globalSession->m_commandOptions.findOptionByUserValue(
+                CommandOptions::UserValue(option.key));
+            optionInfoIndex != -1)
+        {
+            auto optionInfo = globalSession->m_commandOptions.getOptionAt(optionInfoIndex);
+            auto nameCommaIndex = optionInfo.names.indexOf(',');
+            if (nameCommaIndex == -1)
+                nameCommaIndex = optionInfo.names.getLength();
+            name = optionInfo.names.head(nameCommaIndex);
+        }
         switch (option.key)
         {
         case CompilerOptionName::Capability:
@@ -69,7 +76,7 @@ void CompilerOptionSet::writeCommandLineArgs(Session* globalSession, StringBuild
                         subBuilder << v.stringValue;
                 }
                 if (subBuilder.getLength())
-                    sb << " " << optionInfo.names << " " << subBuilder.produceString();
+                    sb << " " << name << " " << subBuilder.produceString();
                 break;
             }
         case CompilerOptionName::Include:
@@ -155,7 +162,136 @@ void CompilerOptionSet::writeCommandLineArgs(Session* globalSession, StringBuild
                 }
             }
             break;
-        case CompilerOptionName::EmitSpirvDirectly:
+        case CompilerOptionName::DebugInformation:
+            // The `-g` flag's registered name is the placeholder "-g..." (it accepts a level
+            // and/or a format suffix), so the flag is built inline rather than from `name`.
+            for (auto v : option.value)
+            {
+                sb << " -g" << v.intValue;
+            }
+            break;
+        case CompilerOptionName::DebugInformationFormat:
+            // The debug format is the format suffix of the `-g` flag (`-gdwarf` etc.). It is
+            // stored under its own key and emitted independently of the level, so a format
+            // supplied without a level still appears; a bare `-gdwarf` sets only this key (see
+            // OptionsParser::_parseDebugInformation).
+            for (auto v : option.value)
+            {
+                if (v.intValue != SLANG_DEBUG_INFO_FORMAT_DEFAULT)
+                    sb << " -g"
+                       << TypeTextUtil::getDebugInfoFormatName((SlangDebugInfoFormat)v.intValue);
+            }
+            break;
+        case CompilerOptionName::Language:
+            for (auto v : option.value)
+            {
+                sb << " " << name << " "
+                   << NameValueUtil::findName(
+                          TypeTextUtil::getLanguageInfos(),
+                          v.intValue,
+                          toSlice("unknown"));
+            }
+            break;
+        case CompilerOptionName::LanguageVersion:
+            for (auto v : option.value)
+            {
+                sb << " " << name << " "
+                   << NameValueUtil::findName(
+                          TypeTextUtil::getLanguageVersionInfos(),
+                          v.intValue,
+                          toSlice("latest"));
+            }
+            break;
+        case CompilerOptionName::Profile:
+            for (auto v : option.value)
+            {
+                Profile profile((Profile::RawVal)v.intValue);
+                if (profile.raw != Profile::Unknown)
+                    sb << " " << name << " " << profile.getName();
+            }
+            break;
+        case CompilerOptionName::LineDirectiveMode:
+            for (auto v : option.value)
+            {
+                sb << " " << name << " "
+                   << NameValueUtil::findName(
+                          TypeTextUtil::getLineDirectiveInfos(),
+                          v.intValue,
+                          toSlice("default"));
+            }
+            break;
+        case CompilerOptionName::FloatingPointMode:
+            for (auto v : option.value)
+            {
+                sb << " " << name << " "
+                   << NameValueUtil::findName(
+                          TypeTextUtil::getFloatingPointModeInfos(),
+                          v.intValue,
+                          toSlice("default"));
+            }
+            break;
+        case CompilerOptionName::DenormalModeFp16:
+        case CompilerOptionName::DenormalModeFp32:
+        case CompilerOptionName::DenormalModeFp64:
+            for (auto v : option.value)
+            {
+                sb << " " << name << " "
+                   << NameValueUtil::findName(
+                          TypeTextUtil::getFpDenormalModeInfos(),
+                          v.intValue,
+                          toSlice("any"));
+            }
+            break;
+        case CompilerOptionName::PassThrough:
+            for (auto v : option.value)
+            {
+                if (v.intValue != SLANG_PASS_THROUGH_NONE)
+                    sb << " " << name << " "
+                       << TypeTextUtil::getPassThroughName((SlangPassThrough)v.intValue);
+            }
+            break;
+        case CompilerOptionName::TypeConformance:
+        case CompilerOptionName::LLVMTargetTriple:
+        case CompilerOptionName::LLVMCPU:
+        case CompilerOptionName::LLVMFeatures:
+            for (auto v : option.value)
+            {
+                sb << " " << name << " " << v.stringValue;
+            }
+            break;
+        case CompilerOptionName::EmitSpirvMethod:
+            // `-emit-spirv-directly` and `-emit-spirv-via-glsl` parse into this derived enum, so
+            // map the stored value back to whichever source flag produced it; the default is
+            // implicit and has no flag. API-supplied raw EmitSpirvDirectly/EmitSpirvViaGLSL
+            // entries are also translated to this key by load(), so they have no case of their
+            // own and cannot be emitted twice.
+            for (auto v : option.value)
+            {
+                if (v.intValue == SLANG_EMIT_SPIRV_DIRECTLY)
+                    sb << " -emit-spirv-directly";
+                else if (v.intValue == SLANG_EMIT_SPIRV_VIA_GLSL)
+                    sb << " -emit-spirv-via-glsl";
+            }
+            break;
+        case CompilerOptionName::EmitCPUMethod:
+            // Same shape as EmitSpirvMethod: derived from `-emit-cpu-via-cpp` /
+            // `-emit-cpu-via-llvm`.
+            for (auto v : option.value)
+            {
+                if (v.intValue == SLANG_EMIT_CPU_VIA_LLVM)
+                    sb << " -emit-cpu-via-llvm";
+                else if (v.intValue == SLANG_EMIT_CPU_VIA_CPP)
+                    sb << " -emit-cpu-via-cpp";
+            }
+            break;
+        case CompilerOptionName::BindlessSpaceIndex:
+        case CompilerOptionName::SPIRVResourceHeapStride:
+        case CompilerOptionName::SPIRVSamplerHeapStride:
+            for (auto v : option.value)
+            {
+                sb << " " << name << " " << v.intValue;
+            }
+            break;
         case CompilerOptionName::GLSLForceScalarLayout:
         case CompilerOptionName::ForceDXLayout:
         case CompilerOptionName::ForceCLayout:
@@ -172,8 +308,35 @@ void CompilerOptionSet::writeCommandLineArgs(Session* globalSession, StringBuild
         case CompilerOptionName::DisableSpecialization:
         case CompilerOptionName::DumpIntermediates:
         case CompilerOptionName::SkipSPIRVValidation:
+        case CompilerOptionName::MinimumSlangOptimization:
+        case CompilerOptionName::ZeroInitialize:
+        case CompilerOptionName::IgnoreCapabilities:
+        case CompilerOptionName::RestrictiveCapabilityCheck:
+        case CompilerOptionName::DisableNonEssentialValidations:
+        case CompilerOptionName::DisableSourceMap:
+        case CompilerOptionName::DisableShortCircuit:
+        case CompilerOptionName::UnscopedEnum:
+        case CompilerOptionName::PreserveParameters:
+        case CompilerOptionName::Obfuscate:
+        case CompilerOptionName::IncompleteLibrary:
+        case CompilerOptionName::EmitSeparateDebug:
+        case CompilerOptionName::NoMangle:
+        case CompilerOptionName::NoHLSLBinding:
+        case CompilerOptionName::NoHLSLPackConstantBufferElements:
+        case CompilerOptionName::AllowGLSL:
+        case CompilerOptionName::EnableExperimentalPasses:
+        case CompilerOptionName::EnableExperimentalDynamicDispatch:
+        case CompilerOptionName::EmbedDownstreamIR:
+        case CompilerOptionName::TrackLiveness:
+        case CompilerOptionName::LoopInversion:
+        case CompilerOptionName::GenerateWholeProgram:
             if (option.value.getCount() && option.value[0].intValue != 0)
                 sb << " " << name;
+            break;
+        default:
+            // Option kinds with no CLI spelling of their own (targets, stages, entry points,
+            // inputs and outputs, and internal-only keys) are omitted: this string describes
+            // the effective compilation options, not the literal invocation.
             break;
         }
     }
